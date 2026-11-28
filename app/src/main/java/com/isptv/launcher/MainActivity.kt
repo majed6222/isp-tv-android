@@ -1,67 +1,142 @@
 package com.isptv.launcher
 
 import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
-    private lateinit var root: LinearLayout
-    private lateinit var webView: WebView
+
+    private enum class Source(val key: String, val title: String, val subtitle: String, val url: String) {
+        LOCAL("local", "Local ISP TV", "সরাসরি লাইভ চ্যানেল", "http://172.17.50.112"),
+        JATRAPALA("jatrapala", "Jatrapala Live TV", "ওয়েবসাইট থেকে দেখুন", "http://jatrapala.com/live-tv.html")
+    }
+
+    private var webView: WebView? = null
+    private var playerRoot: FrameLayout? = null
+    private var statusView: TextView? = null
+    private var source: Source? = null
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
-    private var currentSource = ""
+    private var loadFailed = false
+    private var reloadOnStart = false
 
-    private val jatrapalaUrl = "http://jatrapala.com/live-tv.html"
-    private val localIspUrl = "http://172.17.50.112"
+    // Written from WebView's background thread, read from the UI thread.
+    @Volatile private var lastStreamUrl: String? = null
 
-    // The local portal visibly labels its in-player channel controls "Channel 1", etc.
-    // Keep the page's own channel logic and trigger those controls from the TV remote.
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideStatus = Runnable { statusView?.visibility = View.GONE }
+    private val retryLoad = Runnable {
+        val current = source
+        if (current != null) webView?.loadUrl(current.url)
+    }
+
+    private val prefs by lazy { getSharedPreferences("isp_tv", Context.MODE_PRIVATE) }
+
+    // __SAVED_CHANNEL__ is replaced with the last watched channel number (0 = none).
     private val localTvScript = """
         (function() {
-          if (window.__ispTvEnhancerInstalled) return;
-          window.__ispTvEnhancerInstalled = true;
+          if (window.__ispTvInstalled) return;
+          window.__ispTvInstalled = true;
           var style = document.createElement('style');
-          style.id = 'isp-tv-fullscreen-style';
           style.textContent = 'html,body{margin:0!important;padding:0!important;background:#000!important;overflow:hidden!important}'
             + 'video,iframe{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;z-index:2147483000!important;background:#000!important;border:0!important}';
           document.documentElement.appendChild(style);
-          window.__ispTvChangeChannel = function(direction) {
-            var nodes = Array.from(document.querySelectorAll('button,a,[role=button],input[type=button],div,span'))
-              .filter(function(el) {
-                if (!el || !el.getBoundingClientRect) return false;
-                var t = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim();
-                return /^Channel\s*\d+$/i.test(t) && el.getClientRects().length;
-              });
-            // Prefer the smallest clickable element for each visible Channel N label.
+
+          function numberOf(el) {
+            var t = (el.innerText || el.value || (el.getAttribute && el.getAttribute('aria-label')) || '').trim();
+            var m = /^Channel\s*(\d+)$/i.exec(t);
+            return m ? parseInt(m[1], 10) : 0;
+          }
+          function channels() {
             var byNumber = {};
-            nodes.forEach(function(el) {
-              var t = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim();
-              var n = parseInt(t.replace(/[^0-9]/g,''),10);
-              if (!n) return;
+            Array.from(document.querySelectorAll('button,a,[role=button],input[type=button],div,span')).forEach(function(el) {
+              var n = numberOf(el);
+              if (!n || !el.getClientRects().length) return;
               if (!byNumber[n] || el.querySelectorAll('*').length < byNumber[n].querySelectorAll('*').length) byNumber[n] = el;
             });
-            var nums = Object.keys(byNumber).map(Number).sort(function(a,b){return a-b;});
-            if (!nums.length) return false;
-            var active = document.activeElement;
-            var activeText = active ? (active.innerText || '').trim() : '';
-            var activeNum = parseInt(activeText.replace(/[^0-9]/g,''),10);
-            var idx = nums.indexOf(activeNum);
+            var nums = Object.keys(byNumber).map(Number).sort(function(a, b) { return a - b; });
+            return { byNumber: byNumber, nums: nums };
+          }
+          function markedActive(list) {
+            for (var i = 0; i < list.nums.length; i++) {
+              var el = list.byNumber[list.nums[i]];
+              for (var depth = 0; el && depth < 2; depth++, el = el.parentElement) {
+                if (depth > 0 && numberOf(el) !== list.nums[i]) break;
+                var cls = typeof el.className === 'string' ? el.className : '';
+                if (/(^|[\s_-])(active|selected|current|playing)($|[\s_-])/i.test(cls)
+                    || el.getAttribute('aria-pressed') === 'true') return list.nums[i];
+              }
+            }
+            return 0;
+          }
+
+          // The app remembers the current channel itself. Page focus is not used.
+          window.__ispTvCurrent = 0;
+          document.addEventListener('click', function(e) {
+            for (var el = e.target; el && el !== document.body; el = el.parentElement) {
+              var n = numberOf(el);
+              if (n) { window.__ispTvCurrent = n; return; }
+            }
+          }, true);
+
+          window.__ispTvChangeChannel = function(direction) {
+            var list = channels();
+            if (!list.nums.length) return 0;
+            var idx = list.nums.indexOf(window.__ispTvCurrent || markedActive(list));
             if (idx < 0) idx = 0;
-            idx = (idx + (direction > 0 ? 1 : -1) + nums.length) % nums.length;
-            var target = byNumber[nums[idx]];
-            target.click();
-            return true;
+            idx = (idx + (direction > 0 ? 1 : -1) + list.nums.length) % list.nums.length;
+            var n = list.nums[idx];
+            list.byNumber[n].click();
+            window.__ispTvCurrent = n;
+            return n;
           };
+
+          // Wait for the buttons, restore the last channel, and start paused video.
+          var saved = __SAVED_CHANNEL__;
+          var restored = false;
+          var tries = 0;
+          var timer = setInterval(function() {
+            tries++;
+            if (!restored) {
+              var list = channels();
+              if (list.nums.length) {
+                restored = true;
+                if (!window.__ispTvCurrent) {
+                  if (saved && list.byNumber[saved]) list.byNumber[saved].click();
+                  else window.__ispTvCurrent = markedActive(list) || list.nums[0];
+                }
+              }
+            }
+            var video = document.querySelector('video');
+            if (video && video.paused) {
+              var p = video.play();
+              if (p && p.catch) p.catch(function() {});
+            }
+            if (tries >= 20 || (restored && video && !video.paused)) clearInterval(timer);
+          }, 500);
         })();
     """.trimIndent()
 
@@ -69,63 +144,118 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         showHome()
+        // Go straight to the last used source. Back returns to Home.
+        val last = Source.values().firstOrNull { it.key == prefs.getString("last_source", null) }
+        if (last != null) openSource(last)
+    }
+
+    // ---------------------------------------------------------------- Home
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun label(value: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        gravity = Gravity.CENTER
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun rounded(fill: Int, stroke: Int, strokeDp: Int) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(18).toFloat()
+        setStroke(dp(strokeDp), stroke)
     }
 
     private fun showHome() {
         exitImmersiveMode()
-        root = LinearLayout(this).apply {
+        val home = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(48, 32, 48, 32)
-            setBackgroundColor(0xFF101820.toInt())
+            setPadding(dp(48), dp(24), dp(48), dp(24))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#0B1118"), Color.parseColor("#14263A"))
+            )
         }
-        root.addView(TextView(this).apply {
-            text = "▶  ISP TV"
-            textSize = 38f
-            setTextColor(0xFFFFFFFF.toInt())
+        home.addView(ImageView(this).apply { setImageResource(R.drawable.ic_launcher) },
+            LinearLayout.LayoutParams(dp(72), dp(72)))
+        home.addView(label("ISP TV", 36f, Color.WHITE, true))
+        home.addView(label("কোন সার্ভার দেখবেন?", 16f, Color.parseColor("#9FB3C8")))
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 28)
-        })
-        addHomeButton("Jatrapala Live TV") { openWeb(jatrapalaUrl, "jatrapala") }
-        addHomeButton("Local ISP TV") { openWeb(localIspUrl, "local") }
-        root.addView(TextView(this).apply {
-            text = "Select a TV source  •  Use OK to open"
-            textSize = 16f
-            setTextColor(0xFFB8C4CE.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, 24, 0, 0)
-        })
-        setContentView(root)
+            clipChildren = false
+            setPadding(0, dp(28), 0, dp(24))
+        }
+        home.clipChildren = false
+        val last = prefs.getString("last_source", null)
+        var focusTarget: View? = null
+        for (item in Source.values()) {
+            val card = sourceCard(item)
+            row.addView(card, LinearLayout.LayoutParams(0, dp(160), 1f).apply {
+                setMargins(dp(14), 0, dp(14), 0)
+            })
+            if (focusTarget == null || item.key == last) focusTarget = card
+        }
+        home.addView(row, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        home.addView(label("◀ ▶ বাছাই   •   OK চালু   •   Back বন্ধ   •   v1.3", 14f, Color.parseColor("#71869B")))
+        setContentView(home)
+        focusTarget?.requestFocus()
     }
 
-    private fun addHomeButton(label: String, action: () -> Unit) {
-        val button = Button(this).apply {
-            text = label
-            textSize = 20f
+    private fun sourceCard(item: Source): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             isFocusable = true
-            isFocusableInTouchMode = true
-            setOnClickListener { action() }
+            isClickable = true
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused),
+                    rounded(Color.parseColor("#1D6FB8"), Color.WHITE, 3))
+                addState(intArrayOf(),
+                    rounded(Color.parseColor("#1A2836"), Color.parseColor("#2E4155"), 1))
+            }
+            setOnClickListener { openSource(item) }
+            setOnFocusChangeListener { view, focused ->
+                val scale = if (focused) 1.06f else 1f
+                view.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
+            }
         }
-        root.addView(button, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 76
-        ).apply { setMargins(0, 10, 0, 10) })
+        card.addView(label("▶", 28f, Color.WHITE))
+        card.addView(label(item.title, 22f, Color.WHITE, true))
+        card.addView(label(item.subtitle, 14f, Color.parseColor("#C9D6E2")))
+        return card
     }
 
-    private fun openWeb(url: String, source: String) {
-        currentSource = source
-        webView = WebView(this).apply {
+    // ---------------------------------------------------------------- Player
+
+    private fun openSource(item: Source) {
+        closePlayer()
+        source = item
+        lastStreamUrl = null
+        loadFailed = false
+        prefs.edit().putString("last_source", item.key).apply()
+
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val web = WebView(this).apply {
+            setBackgroundColor(Color.BLACK)
             isFocusable = true
             isFocusableInTouchMode = true
         }
-        webView.settings.apply {
+        web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             loadWithOverviewMode = true
             useWideViewPort = true
+            allowFileAccess = false
         }
-        webView.webChromeClient = object : WebChromeClient() {
+        web.webChromeClient = object : WebChromeClient() {
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                 if (view == null) return
                 if (customView != null) {
@@ -134,45 +264,208 @@ class MainActivity : Activity() {
                 }
                 customView = view
                 customViewCallback = callback
-                val container = android.widget.FrameLayout(this@MainActivity).apply {
-                    setBackgroundColor(0xFF000000.toInt())
-                    addView(view, android.widget.FrameLayout.LayoutParams(
-                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT
-                    ))
-                }
-                setContentView(container)
+                root.addView(view, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 enterImmersiveMode()
             }
 
             override fun onHideCustomView() {
-                val old = customView ?: return
-                (old.parent as? android.view.ViewGroup)?.removeView(old)
-                customView = null
-                customViewCallback?.onCustomViewHidden()
-                customViewCallback = null
-                setContentView(webView)
-                enterImmersiveMode()
-                webView.requestFocus()
+                hideCustomView()
             }
         }
-        webView.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, pageUrl: String?) {
-                super.onPageFinished(view, pageUrl)
-                if (currentSource == "local") {
-                    webView.evaluateJavascript(localTvScript, null)
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                if (url == "about:blank") return
+                loadFailed = false
+                showStatus("${item.title} চালু হচ্ছে…", 0)
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (url == "about:blank" || loadFailed) return
+                if (item == Source.LOCAL) {
+                    val saved = prefs.getInt("last_channel", 0)
+                    view?.evaluateJavascript(localTvScript.replace("__SAVED_CHANNEL__", saved.toString()), null)
                 }
-                webView.requestFocus()
+                showStatus(item.title, 1500)
+                view?.requestFocus()
+            }
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                if (request?.isForMainFrame != true) return
+                loadFailed = true
+                showStatus("সংযোগ পাওয়া যাচ্ছে না। ৫ সেকেন্ড পর আবার চেষ্টা হবে…\nBack = Home", 0)
+                handler.removeCallbacks(retryLoad)
+                handler.postDelayed(retryLoad, 5000)
+            }
+
+            // Only observes requests, to find the stream link for a future native player.
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val path = request?.url?.path?.lowercase() ?: return null
+                if (path.endsWith(".m3u8") || path.endsWith(".mpd")) {
+                    lastStreamUrl = request.url.toString()
+                }
+                return null
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                closePlayer()
+                showHome()
+                return true
             }
         }
-        setContentView(webView)
+
+        root.addView(web, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val status = label("", 20f, Color.WHITE).apply {
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            background = rounded(Color.parseColor("#CC000000"), Color.parseColor("#55FFFFFF"), 1)
+            visibility = View.GONE
+            elevation = dp(8).toFloat()
+        }
+        root.addView(status, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        ).apply { topMargin = dp(24) })
+
+        webView = web
+        playerRoot = root
+        statusView = status
+        setContentView(root)
         enterImmersiveMode()
-        webView.loadUrl(url)
-        webView.requestFocus()
+        web.loadUrl(item.url)
+        web.requestFocus()
     }
 
+    /** millis = 0 keeps the message until the next one. */
+    private fun showStatus(message: String, millis: Long) {
+        val view = statusView ?: return
+        handler.removeCallbacks(hideStatus)
+        view.text = message
+        view.visibility = View.VISIBLE
+        view.bringToFront()
+        if (millis > 0) handler.postDelayed(hideStatus, millis)
+    }
+
+    private fun hideCustomView() {
+        val view = customView ?: return
+        playerRoot?.removeView(view)
+        customView = null
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        webView?.requestFocus()
+    }
+
+    private fun closePlayer() {
+        handler.removeCallbacksAndMessages(null)
+        hideCustomView()
+        webView?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.stopLoading()
+            it.destroy()
+        }
+        webView = null
+        playerRoot = null
+        statusView = null
+        source = null
+        reloadOnStart = false
+    }
+
+    private fun changeChannel(direction: Int) {
+        webView?.evaluateJavascript(
+            "window.__ispTvChangeChannel ? window.__ispTvChangeChannel($direction) : 0"
+        ) { result ->
+            val number = result?.toIntOrNull() ?: 0
+            if (number > 0) {
+                prefs.edit().putInt("last_channel", number).apply()
+                showStatus("Channel $number", 2000)
+            } else {
+                showStatus("চ্যানেল বোতাম পাওয়া যায়নি", 2000)
+            }
+        }
+    }
+
+    // Saves a channel the user picked on the page with OK.
+    private val saveCurrentChannel = Runnable {
+        webView?.evaluateJavascript("window.__ispTvCurrent || 0") { result ->
+            val number = result?.toIntOrNull() ?: 0
+            if (number > 0) prefs.edit().putInt("last_channel", number).apply()
+        }
+    }
+
+    // ---------------------------------------------------------------- Remote
+
+    // Keys are handled here so that WebView cannot take them first.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (webView == null) return super.dispatchKeyEvent(event)
+        val firstPress = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (customView != null) {
+                    hideCustomView()
+                } else {
+                    closePlayer()
+                    showHome()
+                }
+            }
+            return true
+        }
+
+        if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_INFO) {
+            if (firstPress) showStatus(lastStreamUrl ?: "এখনো কোনো stream লিংক পাওয়া যায়নি", 20000)
+            return true
+        }
+
+        if (source == Source.LOCAL) {
+            val direction = when (event.keyCode) {
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_DPAD_UP -> 1
+                KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_DOWN -> -1
+                else -> 0
+            }
+            if (direction != 0) {
+                if (firstPress) changeChannel(direction)
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_UP &&
+                (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                handler.removeCallbacks(saveCurrentChannel)
+                handler.postDelayed(saveCurrentChannel, 500)
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    // ---------------------------------------------------------------- Lifecycle
+
+    override fun onStart() {
+        super.onStart()
+        val current = source
+        if (reloadOnStart && current != null) {
+            reloadOnStart = false
+            webView?.onResume()
+            webView?.loadUrl(current.url)
+        }
+    }
+
+    // Stop the stream in the background; reload at the live position on return.
+    override fun onStop() {
+        if (webView != null) {
+            handler.removeCallbacksAndMessages(null)
+            hideCustomView()
+            webView?.loadUrl("about:blank")
+            webView?.onPause()
+            reloadOnStart = true
+        }
+        super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && webView != null) enterImmersiveMode()
+    }
+
+    @Suppress("DEPRECATION")
     private fun enterImmersiveMode() {
-        @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
@@ -180,42 +473,13 @@ class MainActivity : Activity() {
         )
     }
 
+    @Suppress("DEPRECATION")
     private fun exitImmersiveMode() {
-        @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (::webView.isInitialized && customView == null) {
-            if (currentSource == "local" &&
-                (keyCode == KeyEvent.KEYCODE_CHANNEL_UP || keyCode == KeyEvent.KEYCODE_PAGE_UP ||
-                 keyCode == KeyEvent.KEYCODE_DPAD_UP)) {
-                webView.evaluateJavascript("window.__ispTvChangeChannel && window.__ispTvChangeChannel(1)", null)
-                return true
-            }
-            if (currentSource == "local" &&
-                (keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN || keyCode == KeyEvent.KEYCODE_PAGE_DOWN ||
-                 keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
-                webView.evaluateJavascript("window.__ispTvChangeChannel && window.__ispTvChangeChannel(-1)", null)
-                return true
-            }
-        }
-        if (keyCode == KeyEvent.KEYCODE_BACK && ::webView.isInitialized) {
-            if (customView != null) {
-                (webView.webChromeClient as? WebChromeClient)?.onHideCustomView()
-            } else if (webView.canGoBack()) {
-                webView.goBack()
-            } else {
-                webView.destroy()
-                showHome()
-            }
-            return true
-        }
-        return super.onKeyDown(keyCode, event)
-    }
-
     override fun onDestroy() {
-        if (::webView.isInitialized) webView.destroy()
+        closePlayer()
         super.onDestroy()
     }
 }
