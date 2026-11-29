@@ -280,15 +280,36 @@ class MainActivity : Activity() {
             || (__PAGE_DONE__ ? largest('iframe') : earlyFrame());
           if (!player) return 0;
           var seenBefore = player.hasAttribute('data-isptv-player');
-          player.setAttribute('data-isptv-player', '1');
-          var css = { position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', 'max-width': '100vw',
-            'max-height': '100vh', margin: '0', 'object-fit': 'contain', 'z-index': '2147483647', background: '#000', border: '0' };
-          Object.keys(css).forEach(function(k) { player.style.setProperty(k, css[k], 'important'); });
-          for (var el = player.parentElement; el; el = el.parentElement) {
-            el.style.setProperty('transform', 'none', 'important');
-            el.style.setProperty('z-index', 'auto', 'important');
+          function fill(target) {
+            target.setAttribute('data-isptv-player', '1');
+            var css = { position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', 'max-width': '100vw',
+              'max-height': '100vh', margin: '0', 'object-fit': 'contain', 'z-index': '2147483647', background: '#000',
+              border: '0', visibility: 'visible', opacity: '1' };
+            Object.keys(css).forEach(function(k) { target.style.setProperty(k, css[k], 'important'); });
+            for (var el = target.parentElement; el; el = el.parentElement) {
+              el.style.setProperty('transform', 'none', 'important');
+              el.style.setProperty('z-index', 'auto', 'important');
+            }
+            document.documentElement.style.setProperty('overflow', 'hidden', 'important');
           }
-          document.documentElement.style.setProperty('overflow', 'hidden', 'important');
+          fill(player);
+          // Everything except the player stays invisible, even while the site rebuilds it.
+          if (!document.getElementById('isptv-hide')) {
+            var hide = document.createElement('style');
+            hide.id = 'isptv-hide';
+            hide.textContent = 'html,body{background:#000!important}body *{visibility:hidden!important}'
+              + 'body [data-isptv-player]{visibility:visible!important}';
+            document.documentElement.appendChild(hide);
+          }
+          // A replacement video is made full screen at once.
+          if (!window.__ispTvObserver) {
+            window.__ispTvObserver = new MutationObserver(function() {
+              if (document.querySelector('[data-isptv-player]')) return;
+              var video = largest('video');
+              if (video) fill(video);
+            });
+            window.__ispTvObserver.observe(document.documentElement, { childList: true, subtree: true });
+          }
           // Sites often start video muted. Keep sound on while the player is starting (20 seconds).
           // Only videos in this page or same-origin frames can be reached.
           function videos(doc) {
@@ -303,6 +324,40 @@ class MainActivity : Activity() {
             var p = v.play();
             if (p && p.catch) p.catch(function() {});
           }
+          // Makes a quiet stream louder. Only "blob:" sources are connected, because Web Audio
+          // silences a source that it is not allowed to read.
+          function boost(v) {
+            if (v.__ispTvBoost === 'on') return;
+            if ((v.currentSrc || '').indexOf('blob:') !== 0 || v.mediaKeys) {
+              v.__ispTvBoost = 'not possible for this source';
+              return;
+            }
+            if (v.paused || v.readyState < 3) return;
+            try {
+              var win = v.ownerDocument.defaultView;
+              var AudioClass = win.AudioContext || win.webkitAudioContext;
+              var context = win.__ispTvAudio || (win.__ispTvAudio = new AudioClass());
+              // Connect only to a running context, otherwise the sound would stop.
+              if (context.state !== 'running') { context.resume(); v.__ispTvBoost = 'waiting'; return; }
+              var input = context.createMediaElementSource(v);
+              var gain = context.createGain();
+              gain.gain.value = 2.0;
+              // The limiter reduces distortion in loud parts.
+              var limiter = context.createDynamicsCompressor();
+              limiter.threshold.value = -6;
+              limiter.knee.value = 4;
+              limiter.ratio.value = 12;
+              limiter.attack.value = 0.003;
+              limiter.release.value = 0.25;
+              input.connect(gain);
+              gain.connect(limiter);
+              limiter.connect(context.destination);
+              v.addEventListener('playing', function() { context.resume(); });
+              v.__ispTvBoost = 'on';
+            } catch (e) {
+              v.__ispTvBoost = 'failed ' + e.name;
+            }
+          }
           function soundOn() {
             var all = videos(document);
             // With several videos, only the main one is unmuted so that sounds do not overlap.
@@ -313,6 +368,7 @@ class MainActivity : Activity() {
             if (main.muted) main.muted = false;
             if (main.volume < 1) main.volume = 1;
             start(main);
+            boost(main);
           }
           soundOn();
           if (!window.__ispTvSoundTimer) {
@@ -337,7 +393,8 @@ class MainActivity : Activity() {
             page: clean(location.href),
             videos: pick('video', 5, function(v) {
               return clean(v.currentSrc || v.src) + ' muted=' + v.muted + ' volume=' + v.volume + ' paused=' + v.paused
-                + ' audioBytes=' + (v.webkitAudioDecodedByteCount === undefined ? '?' : v.webkitAudioDecodedByteCount);
+                + ' audioBytes=' + (v.webkitAudioDecodedByteCount === undefined ? '?' : v.webkitAudioDecodedByteCount)
+                + ' boost=' + (v.__ispTvBoost || '-');
             }),
             iframes: pick('iframe', 8, function(f) { return clean(f.src); }),
             linkCount: document.querySelectorAll('a[href]').length,
@@ -464,7 +521,7 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v1.9",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.0",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -885,7 +942,8 @@ class MainActivity : Activity() {
                 found++
             }
             // A playing video is shown quickly. Frames cannot be checked, so they must stay unchanged longer.
-            if (!jatraShown && ((state == 2 && jatraStable >= 2) || jatraStable >= 6)) revealJatraPlayer()
+            // The last condition keeps the cover from staying if the player never settles.
+            if (!jatraShown && ((state == 2 && jatraStable >= 2) || jatraStable >= 6 || found >= 20)) revealJatraPlayer()
             found >= 20
         }, {
             // Before the page has finished, a later attempt is still coming.
@@ -917,7 +975,7 @@ class MainActivity : Activity() {
         val web = webView ?: return
         web.evaluateJavascript(pageReportScript) { result ->
             val page = try { JSONObject(result ?: "{}").toString(2) } catch (e: Exception) { "{}" }
-            val report = "ISP TV 1.9\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
+            val report = "ISP TV 2.0\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"
             if (!isFinishing && webView === web) {
