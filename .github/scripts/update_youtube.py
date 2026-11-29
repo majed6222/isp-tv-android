@@ -1,0 +1,122 @@
+"""Replaces ended YouTube live links in youtube.json, using the official YouTube Data API.
+
+The API key comes from the YOUTUBE_API_KEY repository secret and is sent in a header,
+so it never appears in an address or a log.
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+LIST_FILE = 'app/src/main/assets/youtube.json'
+# search.list allows 100 calls a day. Two per run, every 30 minutes, is at most 96.
+SEARCHES_PER_RUN = 2
+VIDEO_ID = re.compile(r'(?:youtube\.com/(?:live/|watch\?v=|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])')
+# Titles that usually belong to a channel's round-the-clock stream, not a single programme.
+MAIN_STREAM = ('live tv', 'tv live', 'লাইভ টিভি', 'টিভি লাইভ', 'টিভি সরাসরি', 'সরাসরি টিভি', '24/7')
+
+
+def api(method, key, **params):
+    address = 'https://www.googleapis.com/youtube/v3/' + method + '?' + urllib.parse.urlencode(params)
+    request = urllib.request.Request(address, headers={'X-Goog-Api-Key': key})
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        return json.load(answer)
+
+
+def video_details(call, ids):
+    found = {}
+    for start in range(0, len(ids), 50):
+        data = call('videos', part='snippet,status,liveStreamingDetails', id=','.join(ids[start:start + 50]))
+        found.update({item['id']: item for item in data.get('items', [])})
+    return found
+
+
+def playable_live(item):
+    return item['snippet'].get('liveBroadcastContent') == 'live' and item.get('status', {}).get('embeddable', False)
+
+
+def best(items, wanted=''):
+    """Prefers the entry's own "match" words, then a main-stream title, then the longest running stream."""
+    def order(item):
+        title = item['snippet'].get('title', '').lower()
+        started = item.get('liveStreamingDetails', {}).get('actualStartTime', '9999')
+        return (not (wanted and wanted.lower() in title), not any(word in title for word in MAIN_STREAM), started)
+    return sorted(items, key=order)[0]
+
+
+def update(entries, call, turn):
+    """Changes entries in place. Returns messages for the log."""
+    log = []
+    ids = {}
+    for number, entry in enumerate(entries):
+        match = VIDEO_ID.search(entry.get('url', ''))
+        if match:
+            ids[number] = match.group(1)
+        else:
+            log.append(f"{entry.get('name')}: the link was not understood")
+    details = video_details(call, sorted(set(ids.values())))
+
+    ended = []
+    for number, video in ids.items():
+        entry, item = entries[number], details.get(video)
+        if item:
+            # The link in the file decides which channel is followed.
+            entry['channelId'] = item['snippet']['channelId']
+        if item and playable_live(item):
+            continue
+        if entry.get('channelId'):
+            ended.append(number)
+        else:
+            log.append(f"{entry['name']}: video not found and its channel is unknown. Paste a current link once.")
+
+    # Take turns, so that a channel that stays off air does not use up every search.
+    start = (turn * SEARCHES_PER_RUN) % len(ended) if ended else 0
+    for number in (ended[start:] + ended[:start])[:SEARCHES_PER_RUN]:
+        entry = entries[number]
+        try:
+            result = call('search', part='id', channelId=entry['channelId'], eventType='live',
+                          type='video', videoEmbeddable='true', maxResults=10)
+        except urllib.error.HTTPError as error:
+            log.append(f"search stopped: HTTP {error.code} (daily limit or key problem)")
+            break
+        found = [item['id']['videoId'] for item in result.get('items', [])]
+        candidates = [item for item in video_details(call, found).values()
+                      if playable_live(item) and item['snippet']['channelId'] == entry['channelId']] if found else []
+        if not candidates:
+            log.append(f"{entry['name']}: no live stream now, old link kept")
+            continue
+        chosen = best(candidates, entry.get('match', ''))
+        entry['url'] = 'https://www.youtube.com/live/' + chosen['id']
+        log.append(f"{entry['name']}: new link {entry['url']}")
+    return log
+
+
+def write(path, entries):
+    lines = [json.dumps(entry, ensure_ascii=False) for entry in entries]
+    with open(path, 'w', encoding='utf-8') as file:
+        file.write('[\n  ' + ',\n  '.join(lines) + '\n]\n')
+
+
+def main():
+    key = os.environ.get('YOUTUBE_API_KEY', '').strip()
+    if not key:
+        print('::warning::Add the YOUTUBE_API_KEY repository secret to update links automatically.')
+        return 0
+    with open(LIST_FILE, encoding='utf-8') as file:
+        entries = json.load(file)
+    try:
+        log = update(entries, lambda method, **params: api(method, key, **params), int(time.time() // 1800))
+    except urllib.error.HTTPError as error:
+        print(f'::error::YouTube API refused the request: HTTP {error.code}. Check the key and that the API is enabled.')
+        return 1
+    print('\n'.join(log) or 'All links are live.')
+    write(LIST_FILE, entries)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -49,6 +49,7 @@ class YouTubeActivity : Activity() {
     private var problem = false
     private var selectedAt = 0L
     private var noticeUntil = 0L
+    private var listFetchedAt = 0L
 
     private var web: WebView? = null
     private lateinit var list: ListView
@@ -210,6 +211,8 @@ class YouTubeActivity : Activity() {
             else -> null
         }
         problem = text != null
+        // The list on GitHub may already have a new link, so it is fetched again (at most every 5 minutes).
+        if (problem && SystemClock.uptimeMillis() - listFetchedAt > 5 * 60_000L) refreshList()
         if (text != null) {
             message.text = "$text\nOK = YouTube-এ খুলুন   •   ▲▼ = অন্য চ্যানেল"
             message.visibility = View.VISIBLE
@@ -246,6 +249,7 @@ class YouTubeActivity : Activity() {
 
     // Gets the newest list from GitHub, so that changed links do not need a new APK.
     private fun refreshList() {
+        listFetchedAt = SystemClock.uptimeMillis()
         thread {
             val text = try {
                 val connection = URL(listAddress).openConnection() as HttpURLConnection

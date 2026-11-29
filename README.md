@@ -22,6 +22,8 @@ The Home screen shows the date, the Bengali date and season, and current weather
 
 The third source plays channels in YouTube's official embedded player. The list is read from [`app/src/main/assets/youtube.json`](app/src/main/assets/youtube.json) on the `main` branch, so a changed live link only needs an edit to that file, not a new APK. Each entry has a `group`, a `name` and a YouTube `url`.
 
+The "Update YouTube live links" workflow checks the links about every 30 minutes and replaces ended ones with the same channel's current live stream, using the YouTube Data API. It needs a repository secret named `YOUTUBE_API_KEY`. It records each `channelId` by itself; an optional `match` field (words from the title) chooses between several live streams. GitHub can delay scheduled runs, and disables them in a public repository after 60 days without activity.
+
 The app opens on Home, including when you return to it. Choosing a source resumes its last channel.
 
 Builds are automated with GitHub Actions and signed with a key stored in GitHub Secrets.
