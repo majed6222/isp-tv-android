@@ -1,5 +1,20 @@
 # ISP TV Android
 
-Initial Android TV WebView launcher for Jatrapala Live TV and the local ISP TV portal.
+Android TV and phone app for watching Jatrapala Live TV and a local ISP TV portal in a WebView.
 
-Builds are automated with GitHub Actions. This is a prototype; test playback and remote navigation on the target TV before relying on it.
+**Designed and developed by Majed bin Mohsin.**
+
+## Controls
+
+| Action | Remote | Phone |
+|---|---|---|
+| Next / previous channel | CH+ / CH- or Up / Down | Swipe up / down |
+| Channel list | OK | Tap, then the list button |
+| Category in the list | Left / Right | Arrow buttons |
+| Add or remove a favourite | Hold OK | Long press |
+| Close the list / go Home | Back | Back |
+
+Categories are guessed from channel names.
+
+Builds are automated with GitHub Actions and signed with a key stored in GitHub Secrets.
+This is a prototype; test it on the target device.

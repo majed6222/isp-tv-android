@@ -17,6 +17,9 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.ListView
+import android.widget.TextClock
 import android.view.WindowManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -62,6 +65,16 @@ class MainActivity : Activity() {
     // True when no list was recognised: the website is then left alone for manual use.
     private var jatraFallback = false
     private var pagePoll: Runnable? = null
+
+    private class Channel(val id: String, val number: Int, val name: String)
+
+    private var channelPanel: View? = null
+    private var panelChannels = listOf<Channel>()
+    private var panelCategories = listOf<String>()
+    private var panelCategory = 0
+    private var panelShown = listOf<Channel>()
+    private var panelList: ListView? = null
+    private var panelHeader: TextView? = null
 
     // Written from WebView's background thread, read from the UI thread.
     @Volatile private var lastStreamUrl: String? = null
@@ -121,6 +134,15 @@ class MainActivity : Activity() {
               if (n) { window.__ispTvCurrent = n; return; }
             }
           }, true);
+
+          window.__ispTvList = function() { return channels().nums; };
+          window.__ispTvSelect = function(n) {
+            var list = channels();
+            if (!list.byNumber[n]) return 0;
+            list.byNumber[n].click();
+            window.__ispTvCurrent = n;
+            return n;
+          };
 
           window.__ispTvChangeChannel = function(direction) {
             var list = channels();
@@ -295,67 +317,103 @@ class MainActivity : Activity() {
     private fun showHome() {
         exitImmersiveMode()
         val compact = resources.configuration.screenHeightDp < 480
+        val side = dp(if (compact) 28 else 48)
         val home = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(48), dp(if (compact) 8 else 24), dp(48), dp(if (compact) 8 else 24))
+            setPadding(side, dp(if (compact) 10 else 28), side, dp(if (compact) 8 else 20))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#0B1118"), Color.parseColor("#14263A"))
+                intArrayOf(Color.parseColor("#05080F"), Color.parseColor("#0E1A2E"), Color.parseColor("#05080F"))
             )
+            clipChildren = false
+            clipToPadding = false
         }
-        if (!compact) {
-            home.addView(ImageView(this).apply { setImageResource(R.drawable.ic_launcher) },
-                LinearLayout.LayoutParams(dp(72), dp(72)))
+
+        // Header: logo, name, clock.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        home.addView(label("ISP TV", 36f, Color.WHITE, true))
-        home.addView(label("কোন সার্ভার দেখবেন?", 16f, Color.parseColor("#9FB3C8")))
+        header.addView(ImageView(this).apply { setImageResource(R.drawable.ic_launcher) },
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(label("ISP TV", 24f, Color.WHITE, true).apply { gravity = Gravity.START })
+        titles.addView(label("LIVE TELEVISION", 11f, Color.parseColor("#D9B56B"), true).apply {
+            gravity = Gravity.START
+            letterSpacing = 0.25f
+        })
+        header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(TextClock(this).apply {
+            format12Hour = "h:mm a"
+            format24Hour = "HH:mm"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+        })
+        home.addView(header)
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             clipChildren = false
-            setPadding(0, dp(if (compact) 14 else 28), 0, dp(if (compact) 12 else 24))
+            clipToPadding = false
         }
-        home.clipChildren = false
         val last = prefs.getString("last_source", null)
         var focusTarget: View? = null
         for (item in Source.values()) {
-            val card = sourceCard(item)
-            row.addView(card, LinearLayout.LayoutParams(0, dp(if (compact) 130 else 160), 1f).apply {
-                setMargins(dp(14), 0, dp(14), 0)
+            val card = sourceCard(item, item.key == last)
+            row.addView(card, LinearLayout.LayoutParams(0, dp(if (compact) 170 else 220), 1f).apply {
+                setMargins(dp(12), 0, dp(12), 0)
             })
             if (focusTarget == null || item.key == last) focusTarget = card
         }
-        home.addView(row, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        home.addView(label("কার্ডে চাপুন বা রিমোটে ◀ ▶ ও OK   •   v1.5", 14f, Color.parseColor("#71869B")))
+        home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে OK বা ☰: Channel list   •   v1.6",
+            12f, Color.parseColor("#6F829A")))
+        home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
+            setPadding(0, dp(4), 0, 0)
+        })
         setContentView(home)
         focusTarget?.requestFocus()
     }
 
-    private fun sourceCard(item: Source): View {
+    private fun gradient(from: String, to: String, stroke: Int, strokeDp: Int) = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor(from), Color.parseColor(to))
+    ).apply {
+        cornerRadius = dp(22).toFloat()
+        setStroke(dp(strokeDp), stroke)
+    }
+
+    private fun sourceCard(item: Source, lastWatched: Boolean): View {
+        val local = item == Source.LOCAL
+        val dim = if (local) "#12304F" else "#3A1E45"
+        val bright = if (local) "#1677C8" else "#8A3A8F"
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            gravity = Gravity.BOTTOM
+            setPadding(dp(22), dp(18), dp(22), dp(18))
             isFocusable = true
             isClickable = true
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused),
-                    rounded(Color.parseColor("#1D6FB8"), Color.WHITE, 3))
+                    gradient(bright, dim, Color.parseColor("#F2D18B"), 3))
                 addState(intArrayOf(),
-                    rounded(Color.parseColor("#1A2836"), Color.parseColor("#2E4155"), 1))
+                    gradient(dim, "#0D1524", Color.parseColor("#26354A"), 1))
             }
             setOnClickListener { openSource(item) }
             setOnFocusChangeListener { view, focused ->
-                val scale = if (focused) 1.06f else 1f
-                view.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
+                val scale = if (focused) 1.05f else 1f
+                view.animate().scaleX(scale).scaleY(scale).setDuration(150).start()
+                view.elevation = dp(if (focused) 12 else 0).toFloat()
             }
         }
-        card.addView(label("▶", 28f, Color.WHITE))
-        card.addView(label(item.title, 22f, Color.WHITE, true))
-        card.addView(label(item.subtitle, 14f, Color.parseColor("#C9D6E2")))
+        fun line(text: String, size: Float, color: String, bold: Boolean = false) {
+            card.addView(label(text, size, Color.parseColor(color), bold).apply { gravity = Gravity.START })
+        }
+        line(if (local) "HOME NETWORK" else "INTERNET", 11f, "#D9B56B", true)
+        line(item.title, 24f, "#FFFFFF", true)
+        line(item.subtitle, 14f, "#C3D0E0")
+        line(if (lastWatched) "▶  Continue watching" else "▶  Watch now", 15f, "#FFFFFF", true)
         return card
     }
 
@@ -470,16 +528,17 @@ class MainActivity : Activity() {
         coverView = cover
         touchControls = controls
 
-        val status = label("", 20f, Color.WHITE).apply {
-            setPadding(dp(20), dp(10), dp(20), dp(10))
-            background = rounded(Color.parseColor("#CC000000"), Color.parseColor("#55FFFFFF"), 1)
+        val status = label("", 20f, Color.WHITE, true).apply {
+            setPadding(dp(24), dp(12), dp(24), dp(12))
+            maxWidth = dp(520)
+            background = gradient("#EE0E1A2E", "#CC05080F", Color.parseColor("#88D9B56B"), 1)
             visibility = View.GONE
             elevation = dp(8).toFloat()
         }
         root.addView(status, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        ).apply { topMargin = dp(24) })
+            Gravity.BOTTOM or Gravity.START
+        ).apply { setMargins(dp(32), 0, dp(32), dp(28)) })
 
         webView = web
         playerRoot = root
@@ -519,6 +578,9 @@ class MainActivity : Activity() {
         }
         webView = null
         pagePoll = null
+        channelPanel = null
+        panelList = null
+        panelHeader = null
         coverView = null
         touchControls = null
         playerRoot = null
@@ -652,7 +714,7 @@ class MainActivity : Activity() {
         val web = webView ?: return
         web.evaluateJavascript(pageReportScript) { result ->
             val page = try { JSONObject(result ?: "{}").toString(2) } catch (e: Exception) { "{}" }
-            val report = "ISP TV 1.5\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
+            val report = "ISP TV 1.6\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n$page"
             if (!isFinishing && webView === web) {
                 AlertDialog.Builder(this)
@@ -665,6 +727,199 @@ class MainActivity : Activity() {
                     }
                     .setNegativeButton("বন্ধ", null)
                     .show()
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Channel list
+
+    private val allCategory = "All Channels"
+    private val favouriteCategory = "★ Favourites"
+
+    // Categories are guessed from the channel name, so some may be wrong.
+    private val categoryRules = listOf(
+        "News" to Regex("news|খবর|সংবাদ|somoy|jamuna|ekattor|independent|\\bdbc\\b|channel ?24|\\bcnn\\b|\\bbbc\\b|jazeera|সময়|যমুনা", RegexOption.IGNORE_CASE),
+        "Sports" to Regex("sport|cricket|football|\\bespn\\b|willow|খেলা", RegexOption.IGNORE_CASE),
+        "Kids" to Regex("kids|cartoon|\\bnick\\b|pogo|disney|hungama|duronto|দুরন্ত", RegexOption.IGNORE_CASE),
+        "Music" to Regex("music|\\bmtv\\b|9xm|gaan|সঙ্গীত|গান", RegexOption.IGNORE_CASE),
+        "Movies" to Regex("movie|cinema|\\bfilms?\\b|সিনেমা", RegexOption.IGNORE_CASE),
+        "Religious" to Regex("islam|quran|peace ?tv|madani|makkah|madina|ইসলাম", RegexOption.IGNORE_CASE)
+    )
+
+    private fun categoryOf(name: String): String =
+        categoryRules.firstOrNull { it.second.containsMatchIn(name) }?.first ?: "Other"
+
+    private fun favourites(): Set<String> = prefs.getStringSet("favourites", emptySet()) ?: emptySet()
+
+    private fun favouriteKey(channel: Channel) = "${source?.key}|${channel.id}"
+
+    private fun openChannelList() {
+        if (channelPanel != null) return
+        if (source == Source.JATRAPALA) {
+            val list = jatraChannels.mapIndexed { i, c ->
+                Channel(c.first, i + 1, c.second.ifBlank { "Channel ${i + 1}" })
+            }
+            showChannelPanel(list, jatraChannels.getOrNull(jatraIndex)?.first)
+            return
+        }
+        val web = webView ?: return
+        web.evaluateJavascript(
+            "[window.__ispTvList ? window.__ispTvList() : [], window.__ispTvCurrent || 0]"
+        ) { result ->
+            if (webView === web && channelPanel == null) {
+                try {
+                    val data = JSONArray(result)
+                    val numbers = data.getJSONArray(0)
+                    val list = List(numbers.length()) { i ->
+                        val n = numbers.getInt(i)
+                        Channel(n.toString(), n, "Channel $n")
+                    }
+                    showChannelPanel(list, data.getInt(1).toString())
+                } catch (e: Exception) {
+                    showStatus("চ্যানেল তালিকা পাওয়া যায়নি", 2000)
+                }
+            }
+        }
+    }
+
+    private fun showChannelPanel(channels: List<Channel>, currentId: String?) {
+        val root = playerRoot ?: return
+        if (channels.isEmpty()) {
+            showStatus("চ্যানেল তালিকা পাওয়া যায়নি", 2000)
+            return
+        }
+        panelChannels = channels
+        val names = channels.map { categoryOf(it.name) }.toSet()
+        // Named categories appear only when at least one channel name matches.
+        val matched = categoryRules.map { it.first }.filter { it in names }
+        panelCategories = listOf(allCategory, favouriteCategory) + matched +
+            (if (matched.isNotEmpty() && "Other" in names) listOf("Other") else emptyList())
+        panelCategory = 0
+
+        // A tap outside the panel closes it.
+        val scrim = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#55000000"))
+            isClickable = true
+            elevation = dp(20).toFloat()
+            setOnClickListener { closeChannelPanel() }
+        }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            setPadding(dp(14), dp(14), dp(14), dp(10))
+            setBackgroundColor(Color.parseColor("#F20A111E"))
+        }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        fun arrow(text: String, step: Int) = label(text, 22f, Color.parseColor("#D9B56B"), true).apply {
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            isClickable = true
+            setOnClickListener { switchCategory(step) }
+        }
+        val header = label("", 17f, Color.WHITE, true)
+        top.addView(arrow("◀", -1))
+        top.addView(header, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(arrow("▶", 1))
+        column.addView(top)
+
+        val list = ListView(this).apply {
+            divider = null
+            isVerticalScrollBarEnabled = false
+            selector = rounded(Color.parseColor("#551677C8"), Color.parseColor("#F2D18B"), 2)
+            setDrawSelectorOnTop(true)
+            setOnItemClickListener { _, _, position, _ -> panelShown.getOrNull(position)?.let { selectChannel(it) } }
+            setOnItemLongClickListener { _, _, position, _ ->
+                panelShown.getOrNull(position)?.let { toggleFavourite(it) }
+                true
+            }
+        }
+        column.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        column.addView(label("◀ ▶ Category  •  OK Play  •  Hold OK ★  •  Back", 11f, Color.parseColor("#8396AD")))
+
+        val width = minOf(dp(380), (resources.displayMetrics.widthPixels * 0.65f).toInt())
+        scrim.addView(column, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
+        root.addView(scrim, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        channelPanel = scrim
+        panelList = list
+        panelHeader = header
+        touchControls?.visibility = View.GONE
+        statusView?.visibility = View.GONE
+        fillChannelList(currentId)
+        list.requestFocus()
+    }
+
+    private fun fillChannelList(focusId: String?) {
+        val list = panelList ?: return
+        val category = panelCategories.getOrNull(panelCategory) ?: return
+        val saved = favourites()
+        panelShown = when (category) {
+            allCategory -> panelChannels
+            favouriteCategory -> panelChannels.filter { favouriteKey(it) in saved }
+            else -> panelChannels.filter { categoryOf(it.name) == category }
+        }
+        panelHeader?.text = if (panelShown.isEmpty()) "$category\nখালি: All-এ OK ধরে রেখে যোগ করুন"
+            else "$category  (${panelShown.size})"
+        val shown = panelShown
+        list.adapter = object : BaseAdapter() {
+            override fun getCount() = shown.size
+            override fun getItem(position: Int): Any = shown[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+                val row = (convertView as? TextView) ?: label("", 17f, Color.WHITE).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    minHeight = dp(48)
+                    setPadding(dp(14), dp(6), dp(14), dp(6))
+                }
+                val channel = shown[position]
+                val star = if (favouriteKey(channel) in saved) "  ★" else ""
+                row.text = "${channel.number}   ${channel.name}$star"
+                return row
+            }
+        }
+        val index = shown.indexOfFirst { it.id == focusId }
+        list.setSelection(if (index < 0) 0 else index)
+    }
+
+    private fun switchCategory(step: Int) {
+        if (panelCategories.isEmpty()) return
+        panelCategory = (panelCategory + step + panelCategories.size) % panelCategories.size
+        fillChannelList(null)
+        panelList?.requestFocus()
+    }
+
+    private fun toggleFavourite(channel: Channel) {
+        val updated = HashSet(favourites())
+        val key = favouriteKey(channel)
+        if (!updated.remove(key)) updated.add(key)
+        prefs.edit().putStringSet("favourites", updated).apply()
+        fillChannelList(channel.id)
+    }
+
+    private fun closeChannelPanel() {
+        val panel = channelPanel ?: return
+        channelPanel = null
+        panelList = null
+        panelHeader = null
+        playerRoot?.removeView(panel)
+        webView?.requestFocus()
+    }
+
+    private fun selectChannel(channel: Channel) {
+        closeChannelPanel()
+        if (source == Source.JATRAPALA) {
+            val index = jatraChannels.indexOfFirst { it.first == channel.id }
+            if (index >= 0) openJatraChannel(index)
+            return
+        }
+        webView?.evaluateJavascript(
+            "window.__ispTvSelect ? window.__ispTvSelect(${channel.number}) : 0"
+        ) { result ->
+            if (result == channel.number.toString()) {
+                prefs.edit().putInt("last_channel", channel.number).apply()
+                showStatus("CH ${channel.number}", 2000)
             }
         }
     }
@@ -686,8 +941,9 @@ class MainActivity : Activity() {
                 isFocusable = false
                 setOnClickListener { action() }
             }
-            column.addView(button, LinearLayout.LayoutParams(dp(72), dp(52)).apply { setMargins(0, dp(5), 0, dp(5)) })
+            column.addView(button, LinearLayout.LayoutParams(dp(72), dp(46)).apply { setMargins(0, dp(3), 0, dp(3)) })
         }
+        add("☰") { openChannelList() }
         add("CH ▲") { changeChannel(1) }
         add("CH ▼") { changeChannel(-1) }
         add("⌂") {
@@ -715,7 +971,7 @@ class MainActivity : Activity() {
 
     // A tap shows the buttons. Swipe up = next channel, swipe down = previous channel.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (webView != null) {
+        if (webView != null && channelPanel == null) {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 touchStartX = event.rawX
                 touchStartY = event.rawY
@@ -732,14 +988,6 @@ class MainActivity : Activity() {
         return super.dispatchTouchEvent(event)
     }
 
-    // Saves a channel the user picked on the page with OK.
-    private val saveCurrentChannel = Runnable {
-        webView?.evaluateJavascript("window.__ispTvCurrent || 0") { result ->
-            val number = result?.toIntOrNull() ?: 0
-            if (number > 0) prefs.edit().putInt("last_channel", number).apply()
-        }
-    }
-
     // ---------------------------------------------------------------- Remote
 
     // Keys are handled here so that WebView cannot take them first.
@@ -749,7 +997,9 @@ class MainActivity : Activity() {
 
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) {
-                if (customView != null) {
+                if (channelPanel != null) {
+                    closeChannelPanel()
+                } else if (customView != null) {
                     hideCustomView()
                 } else {
                     closePlayer()
@@ -757,6 +1007,23 @@ class MainActivity : Activity() {
                 }
             }
             return true
+        }
+
+        val isOk = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
+
+        // While the list is open, Up/Down/OK go to the list and Left/Right change category.
+        if (channelPanel != null) {
+            return when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (firstPress) switchCategory(if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
+                    true
+                }
+                KeyEvent.KEYCODE_MENU -> {
+                    if (firstPress) closeChannelPanel()
+                    true
+                }
+                else -> super.dispatchKeyEvent(event)
+            }
         }
 
         if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_INFO) {
@@ -775,10 +1042,9 @@ class MainActivity : Activity() {
                 if (firstPress) changeChannel(direction)
                 return true
             }
-            if (source == Source.LOCAL && event.action == KeyEvent.ACTION_UP &&
-                (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                handler.removeCallbacks(saveCurrentChannel)
-                handler.postDelayed(saveCurrentChannel, 500)
+            if (isOk && customView == null) {
+                if (event.action == KeyEvent.ACTION_UP) openChannelList()
+                return true
             }
         }
         return super.dispatchKeyEvent(event)
@@ -801,6 +1067,7 @@ class MainActivity : Activity() {
         if (webView != null) {
             handler.removeCallbacksAndMessages(null)
             hideCustomView()
+            closeChannelPanel()
             webView?.loadUrl("about:blank")
             webView?.onPause()
             reloadOnStart = true
