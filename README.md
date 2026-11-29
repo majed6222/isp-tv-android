@@ -16,5 +16,7 @@ Android TV and phone app for watching Jatrapala Live TV and a local ISP TV porta
 
 Categories are guessed from channel names.
 
+The app opens on Home, including when you return to it. Choosing a source resumes its last channel.
+
 Builds are automated with GitHub Actions and signed with a key stored in GitHub Secrets.
 This is a prototype; test it on the target device.

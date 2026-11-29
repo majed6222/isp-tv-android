@@ -290,10 +290,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Always start on Home. Choosing a source opens its channel directly.
         showHome()
-        // Go straight to the last used source. Back returns to Home.
-        val last = Source.values().firstOrNull { it.key == prefs.getString("last_source", null) }
-        if (last != null) openSource(last)
     }
 
     // ---------------------------------------------------------------- Home
@@ -368,7 +366,7 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে OK বা ☰: Channel list   •   v1.6",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে OK বা ☰: Channel list   •   v1.7",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -1054,15 +1052,14 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        val current = source
-        if (reloadOnStart && current != null) {
-            reloadOnStart = false
-            webView?.onResume()
-            webView?.loadUrl(startUrl(current))
+        // Coming back to the app also starts on Home.
+        if (reloadOnStart) {
+            closePlayer()
+            showHome()
         }
     }
 
-    // Stop the stream in the background; reload at the live position on return.
+    // Stop the stream in the background.
     override fun onStop() {
         if (webView != null) {
             handler.removeCallbacksAndMessages(null)
