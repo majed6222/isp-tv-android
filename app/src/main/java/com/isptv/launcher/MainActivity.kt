@@ -434,9 +434,13 @@ class MainActivity : Activity() {
               if (++ticks >= 40) clearInterval(window.__ispTvSoundTimer);
             }, 500);
           }
-          // 0 = nothing yet or a new player, 1 = same player as last time, 2 = and its video is playing.
-          if (!seenBefore) return 0;
-          return player.tagName === 'VIDEO' && !player.paused && player.readyState >= 3 ? 2 : 1;
+          // 0 = nothing yet or a new player, 1 = same player as last time, 2 = its video is playing.
+          // A playing video counts at once, also when it is inside a frame of the same site.
+          var own = [];
+          if (player.tagName === 'VIDEO') own = [player];
+          else { try { if (player.contentDocument) own = videos(player.contentDocument); } catch (e) {} }
+          if (own.some(function(v) { return !v.paused && v.readyState >= 3 && v.currentTime > 0; })) return 2;
+          return seenBefore ? 1 : 0;
         })();
     """.trimIndent()
 
@@ -617,7 +621,7 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.3",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.4",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -1076,9 +1080,10 @@ class MainActivity : Activity() {
                 jatraStable++
                 found++
             }
-            // A playing video is shown quickly. Frames cannot be checked, so they must stay unchanged longer.
+            // A playing video is shown at once. A frame that cannot be checked waits about a second.
+            // The website itself is already hidden, so showing the player early does not show the page.
             // The last condition keeps the cover from staying if the player never settles.
-            if (!jatraShown && ((state == 2 && jatraStable >= 2) || jatraStable >= 6 || found >= 20)) revealJatraPlayer()
+            if (!jatraShown && (state == 2 || jatraStable >= 3 || found >= 12)) revealJatraPlayer()
             found >= 20
         }, {
             // Before the page has finished, a later attempt is still coming.
@@ -1112,7 +1117,7 @@ class MainActivity : Activity() {
             val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
             val boost = data.remove("soundBoost") as? String ?: "-"
             val page = data.toString(2)
-            val report = "ISP TV 2.3\nsound boost: $boost\n" +
+            val report = "ISP TV 2.4\nsound boost: $boost\n" +
                 "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"
