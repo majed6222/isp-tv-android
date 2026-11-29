@@ -205,9 +205,38 @@ class MainActivity : Activity() {
             el.style.setProperty('z-index', 'auto', 'important');
           }
           document.documentElement.style.setProperty('overflow', 'hidden', 'important');
-          if (player.tagName === 'VIDEO' && player.paused) {
-            var p = player.play();
+          // Sites often start video muted. Keep sound on while the player is starting (20 seconds).
+          // Only videos in this page or same-origin frames can be reached.
+          function videos(doc) {
+            var found = Array.from(doc.querySelectorAll('video'));
+            Array.from(doc.querySelectorAll('iframe')).forEach(function(f) {
+              try { if (f.contentDocument) found = found.concat(videos(f.contentDocument)); } catch (e) {}
+            });
+            return found;
+          }
+          function start(v) {
+            if (!v.paused) return;
+            var p = v.play();
             if (p && p.catch) p.catch(function() {});
+          }
+          function soundOn() {
+            var all = videos(document);
+            // With several videos, only the main one is unmuted so that sounds do not overlap.
+            var main = all.indexOf(player) >= 0 ? player : all.sort(function(a, b) {
+              return b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight;
+            })[0];
+            if (!main) return;
+            if (main.muted) main.muted = false;
+            if (main.volume < 1) main.volume = 1;
+            start(main);
+          }
+          soundOn();
+          if (!window.__ispTvSoundTimer) {
+            var ticks = 0;
+            window.__ispTvSoundTimer = setInterval(function() {
+              soundOn();
+              if (++ticks >= 40) clearInterval(window.__ispTvSoundTimer);
+            }, 500);
           }
           return true;
         })();
@@ -220,7 +249,10 @@ class MainActivity : Activity() {
           function pick(selector, limit, map) { return Array.from(document.querySelectorAll(selector)).slice(0, limit).map(map); }
           return {
             page: clean(location.href),
-            videos: pick('video', 5, function(v) { return clean(v.currentSrc || v.src); }),
+            videos: pick('video', 5, function(v) {
+              return clean(v.currentSrc || v.src) + ' muted=' + v.muted + ' volume=' + v.volume + ' paused=' + v.paused
+                + ' audioBytes=' + (v.webkitAudioDecodedByteCount === undefined ? '?' : v.webkitAudioDecodedByteCount);
+            }),
             iframes: pick('iframe', 8, function(f) { return clean(f.src); }),
             linkCount: document.querySelectorAll('a[href]').length,
             links: pick('a[href]', 60, function(a) {
@@ -297,7 +329,7 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        home.addView(label("কার্ডে চাপুন বা রিমোটে ◀ ▶ ও OK   •   v1.4", 14f, Color.parseColor("#71869B")))
+        home.addView(label("কার্ডে চাপুন বা রিমোটে ◀ ▶ ও OK   •   v1.5", 14f, Color.parseColor("#71869B")))
         setContentView(home)
         focusTarget?.requestFocus()
     }
@@ -620,7 +652,7 @@ class MainActivity : Activity() {
         val web = webView ?: return
         web.evaluateJavascript(pageReportScript) { result ->
             val page = try { JSONObject(result ?: "{}").toString(2) } catch (e: Exception) { "{}" }
-            val report = "ISP TV 1.4\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
+            val report = "ISP TV 1.5\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n$page"
             if (!isFinishing && webView === web) {
                 AlertDialog.Builder(this)
