@@ -12,6 +12,7 @@ import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -36,6 +37,8 @@ import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
+import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
 
@@ -65,6 +68,28 @@ class MainActivity : Activity() {
     // True when no list was recognised: the website is then left alone for manual use.
     private var jatraFallback = false
     private var pagePoll: Runnable? = null
+    // True once the current Jatrapala page's player has been shown.
+    private var jatraShown = false
+
+    // Local portal: guards against one remote press arriving twice. The log helps troubleshooting.
+    private var lastLocalChange = 0L
+    private val remoteLog = ArrayDeque<String>()
+
+    // Home header.
+    private var englishDateView: TextView? = null
+    private var banglaDateView: TextView? = null
+    private var weatherView: TextView? = null
+    private var weatherRequest = 0
+    private var weatherBusy = false
+    private val homeHandler = Handler(Looper.getMainLooper())
+    private val homeTick = object : Runnable {
+        override fun run() {
+            if (webView != null) return
+            updateDates()
+            updateWeather()
+            homeHandler.postDelayed(this, 60_000)
+        }
+    }
 
     private class Channel(val id: String, val number: Int, val name: String)
 
@@ -216,7 +241,15 @@ class MainActivity : Activity() {
             });
             return best;
           }
-          var player = document.querySelector('[data-isptv-player]') || largest('video') || largest('iframe');
+          // While the page is still loading, only a large video-shaped frame counts, so that adverts are not picked.
+          function earlyFrame() {
+            var f = largest('iframe');
+            if (!f) return null;
+            var r = f.getBoundingClientRect();
+            return r.width >= window.innerWidth * 0.45 && r.width / r.height >= 1.2 && r.width / r.height <= 2.5 ? f : null;
+          }
+          var player = document.querySelector('[data-isptv-player]') || largest('video')
+            || (__PAGE_DONE__ ? largest('iframe') : earlyFrame());
           if (!player) return false;
           player.setAttribute('data-isptv-player', '1');
           var css = { position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', 'max-width': '100vw',
@@ -280,6 +313,8 @@ class MainActivity : Activity() {
             links: pick('a[href]', 60, function(a) {
               return clean(a.href) + (a.querySelector('img') ? ' [img]' : '') + ' ' + String(a.className || '').slice(0, 40);
             }),
+            channelNumbers: window.__ispTvList ? window.__ispTvList().join(',') : '',
+            currentChannel: window.__ispTvCurrent || 0,
             buttons: pick('button,[onclick]', 20, function(b) {
               return b.tagName + ' ' + String(b.className || '').slice(0, 40) + ' ' + (b.innerText || '').trim().slice(0, 30);
             })
@@ -347,6 +382,38 @@ class MainActivity : Activity() {
             textSize = 22f
             setTextColor(Color.WHITE)
         })
+        val dates = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+        }
+        val englishDate = label("", if (compact) 12f else 15f, Color.WHITE, true).apply { gravity = Gravity.END }
+        val banglaDate = label("", if (compact) 11f else 13f, Color.parseColor("#D9B56B")).apply { gravity = Gravity.END }
+        dates.addView(englishDate)
+        dates.addView(banglaDate)
+        // Before the clock: dates, then weather. Selecting the weather box changes the place.
+        val weather = label("", if (compact) 11f else 13f, Color.WHITE).apply {
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            isFocusable = true
+            isClickable = true
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused),
+                    rounded(Color.parseColor("#1D3557"), Color.parseColor("#F2D18B"), 2))
+                addState(intArrayOf(), rounded(Color.parseColor("#14FFFFFF"), Color.parseColor("#26354A"), 1))
+            }
+            setOnClickListener { chooseWeatherPlace() }
+        }
+        val clock = header.getChildAt(header.childCount - 1)
+        header.removeView(clock)
+        header.addView(dates, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(12) })
+        header.addView(weather, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(14) })
+        header.addView(clock)
+        englishDateView = englishDate
+        banglaDateView = banglaDate
+        weatherView = weather
         home.addView(header)
 
         val row = LinearLayout(this).apply {
@@ -366,13 +433,77 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে OK বা ☰: Channel list   •   v1.7",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v1.8",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
         })
         setContentView(home)
         focusTarget?.requestFocus()
+        homeHandler.removeCallbacks(homeTick)
+        // Posted so that webView is already cleared when it runs.
+        homeHandler.post(homeTick)
+    }
+
+    private fun updateDates() {
+        val now = Calendar.getInstance()
+        englishDateView?.text = BanglaDate.english(now)
+        banglaDateView?.text = BanglaDate.bangla(now)
+    }
+
+    // The last result is shown at once; a new one is fetched when it is 20 minutes old.
+    private fun showSavedWeather() {
+        val age = System.currentTimeMillis() - prefs.getLong("weather_time", 0)
+        val saved = prefs.getString("weather_text", null)
+        weatherView?.text = if (saved != null && age < 3 * 3_600_000L) saved else "আবহাওয়া…\nOpen-Meteo.com"
+    }
+
+    private fun updateWeather() {
+        showSavedWeather()
+        val age = System.currentTimeMillis() - prefs.getLong("weather_time", 0)
+        if (weatherBusy || age < 20 * 60_000L) return
+        weatherBusy = true
+        val request = ++weatherRequest
+        val choice = prefs.getInt("weather_city", -1)
+        thread {
+            var text: String? = null
+            try {
+                val place = Weather.cities.getOrNull(choice) ?: Weather.locate()
+                val (temperature, humidity, code) = Weather.current(place)
+                val mark = if (choice < 0) "≈ " else ""
+                text = "${BanglaDate.digits(temperature)}°C  ${Weather.describe(code)}\n" +
+                    "$mark${place.name} • আর্দ্রতা ${BanglaDate.digits(humidity)}%\nOpen-Meteo.com"
+            } catch (e: Exception) {
+                // No internet, or the service did not answer. It is tried again in a minute.
+            }
+            homeHandler.post {
+                if (request != weatherRequest) return@post
+                weatherBusy = false
+                if (text != null) {
+                    prefs.edit().putString("weather_text", text)
+                        .putLong("weather_time", System.currentTimeMillis()).apply()
+                    weatherView?.text = text
+                } else if (System.currentTimeMillis() - prefs.getLong("weather_time", 0) >= 3 * 3_600_000L) {
+                    weatherView?.text = "আবহাওয়া পাওয়া যায়নি\nজায়গা বাছতে OK চাপুন"
+                }
+            }
+        }
+    }
+
+    private fun chooseWeatherPlace() {
+        val names = arrayOf("স্বয়ংক্রিয় (ইন্টারনেট থেকে আনুমানিক)") + Weather.cities.map { it.name }
+        AlertDialog.Builder(this)
+            .setTitle("আবহাওয়ার জায়গা")
+            .setSingleChoiceItems(names, prefs.getInt("weather_city", -1) + 1) { dialog, which ->
+                prefs.edit().putInt("weather_city", which - 1)
+                    .remove("weather_text").remove("weather_time").apply()
+                // Drops any answer still on its way for the old place.
+                weatherRequest++
+                weatherBusy = false
+                updateWeather()
+                dialog.dismiss()
+            }
+            .show()
     }
 
     private fun gradient(from: String, to: String, stroke: Int, strokeDp: Int) = GradientDrawable(
@@ -464,9 +595,16 @@ class MainActivity : Activity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (url == "about:blank") return
                 loadFailed = false
+                jatraShown = false
                 cancelPagePoll()
                 if (item == Source.JATRAPALA && !jatraFallback) showCover("চ্যানেল চালু হচ্ছে…")
                 showStatus("${item.title} চালু হচ্ছে…", 0)
+            }
+
+            // The page has started drawing; adverts and other files may still be loading.
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                if (url == "about:blank" || loadFailed) return
+                if (item == Source.JATRAPALA && jatraChannels.isNotEmpty()) showJatraPlayer(false)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -477,7 +615,7 @@ class MainActivity : Activity() {
                 }
                 view?.requestFocus()
                 if (item == Source.JATRAPALA) {
-                    if (jatraChannels.isNotEmpty()) showJatraPlayer() else if (!jatraFallback) findJatraChannels()
+                    if (jatraChannels.isNotEmpty()) showJatraPlayer(true) else if (!jatraFallback) findJatraChannels()
                 } else {
                     showStatus(item.title, 1500)
                 }
@@ -596,10 +734,17 @@ class MainActivity : Activity() {
             openJatraChannel((jatraIndex + direction + jatraChannels.size) % jatraChannels.size)
             return
         }
+        val now = SystemClock.uptimeMillis()
+        if (now - lastLocalChange < 700) {
+            remember("ignored repeat after ${now - lastLocalChange} ms")
+            return
+        }
+        lastLocalChange = now
         webView?.evaluateJavascript(
             "window.__ispTvChangeChannel ? window.__ispTvChangeChannel($direction) : 0"
         ) { result ->
             val number = result?.toIntOrNull() ?: 0
+            remember("direction $direction -> channel $number")
             if (number > 0) {
                 prefs.edit().putInt("last_channel", number).apply()
                 showStatus("Channel $number", 2000)
@@ -607,6 +752,11 @@ class MainActivity : Activity() {
                 showStatus("চ্যানেল বোতাম পাওয়া যায়নি", 2000)
             }
         }
+    }
+
+    private fun remember(line: String) {
+        remoteLog.addLast("${SystemClock.uptimeMillis() % 100_000} $line")
+        while (remoteLog.size > 12) remoteLog.removeFirst()
     }
 
     private fun startUrl(item: Source): String =
@@ -623,7 +773,8 @@ class MainActivity : Activity() {
     }
 
     /** Runs a script once a second until done() accepts its result or the tries run out. */
-    private fun pollPage(script: String, tries: Int, done: (String) -> Boolean, failed: () -> Unit) {
+    private fun pollPage(script: String, tries: Int, done: (String) -> Boolean, failed: () -> Unit,
+                         interval: Long = 1000) {
         cancelPagePoll()
         var left = tries
         val poll = object : Runnable {
@@ -636,7 +787,7 @@ class MainActivity : Activity() {
                         if (done(result ?: "null")) {
                             pagePoll = null
                         } else if (left > 0) {
-                            handler.postDelayed(self, 1000)
+                            handler.postDelayed(self, interval)
                         } else {
                             pagePoll = null
                             failed()
@@ -661,6 +812,8 @@ class MainActivity : Activity() {
             val found = parseChannels(result)
             if (found.isNotEmpty()) {
                 jatraChannels = found
+                // Pictures are hidden behind the player, so they are not downloaded from here on.
+                webView?.settings?.loadsImagesAutomatically = false
                 val saved = prefs.getString("last_jatra_url", null)
                 openJatraChannel(found.indexOfFirst { it.first == saved }.coerceAtLeast(0))
             }
@@ -684,25 +837,27 @@ class MainActivity : Activity() {
         webView?.loadUrl(channel.first)
     }
 
-    private fun showJatraPlayer() {
+    private fun showJatraPlayer(pageDone: Boolean) {
         var found = 0
         // Applied a few times because players are often rebuilt after the page loads.
-        pollPage(jatraPlayerScript, 15, { result ->
+        pollPage(jatraPlayerScript.replace("__PAGE_DONE__", pageDone.toString()), if (pageDone) 30 else 40, { result ->
             if (result == "true") {
-                if (found == 0) {
+                if (!jatraShown) {
+                    jatraShown = true
                     coverView?.visibility = View.GONE
                     val name = jatraChannels.getOrNull(jatraIndex)?.second.orEmpty()
                     showStatus("${jatraIndex + 1}/${jatraChannels.size}  $name", 2500)
                 }
                 found++
             }
-            found >= 5
+            found >= 10
         }, {
-            if (found == 0) {
+            // Before the page has finished, a later attempt is still coming.
+            if (pageDone && !jatraShown) {
                 coverView?.visibility = View.GONE
                 showStatus("ভিডিও প্লেয়ার শনাক্ত হয়নি", 4000)
             }
-        })
+        }, 500)
     }
 
     private fun channelsAvailable(): Boolean =
@@ -712,8 +867,9 @@ class MainActivity : Activity() {
         val web = webView ?: return
         web.evaluateJavascript(pageReportScript) { result ->
             val page = try { JSONObject(result ?: "{}").toString(2) } catch (e: Exception) { "{}" }
-            val report = "ISP TV 1.6\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
-                "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n$page"
+            val report = "ISP TV 1.8\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
+                "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
+                "remote:\n${remoteLog.joinToString("\n")}\n$page"
             if (!isFinishing && webView === web) {
                 AlertDialog.Builder(this)
                     .setTitle("পেজের তথ্য")
@@ -992,6 +1148,7 @@ class MainActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (webView == null) return super.dispatchKeyEvent(event)
         val firstPress = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        if (firstPress) remember("key ${KeyEvent.keyCodeToString(event.keyCode)} scan ${event.scanCode}")
 
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) {
@@ -1040,8 +1197,12 @@ class MainActivity : Activity() {
                 if (firstPress) changeChannel(direction)
                 return true
             }
-            if (isOk && customView == null) {
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && customView == null) {
                 if (event.action == KeyEvent.ACTION_UP) openChannelList()
+                return true
+            }
+            if (isOk && customView == null) {
+                if (event.action == KeyEvent.ACTION_UP) showStatus("চ্যানেল লিস্ট: ◀ বাম বাটন", 2000)
                 return true
             }
         }
@@ -1056,11 +1217,15 @@ class MainActivity : Activity() {
         if (reloadOnStart) {
             closePlayer()
             showHome()
+        } else if (webView == null) {
+            homeHandler.removeCallbacks(homeTick)
+            homeHandler.post(homeTick)
         }
     }
 
     // Stop the stream in the background.
     override fun onStop() {
+        homeHandler.removeCallbacks(homeTick)
         if (webView != null) {
             handler.removeCallbacksAndMessages(null)
             hideCustomView()
@@ -1092,6 +1257,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        homeHandler.removeCallbacksAndMessages(null)
         closePlayer()
         super.onDestroy()
     }
