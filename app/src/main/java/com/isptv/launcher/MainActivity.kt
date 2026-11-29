@@ -68,6 +68,27 @@ class MainActivity : Activity() {
     // True when no list was recognised: the website is then left alone for manual use.
     private var jatraFallback = false
     private var pagePoll: Runnable? = null
+    // Jatrapala watchdog: when channels stop starting, the player is rebuilt, like going Home and back.
+    // Time of the first channel change since a channel last played (0 = playing), and changes since then.
+    private var jatraDeadSince = 0L
+    private var jatraDeadSwitches = 0
+    // The channel already refreshed once, so that a channel that is off air cannot cause a loop.
+    private var jatraRecoveredUrl: String? = null
+    private val jatraWatchdog = Runnable { recoverJatra() }
+    private val jatraHealth = object : Runnable {
+        override fun run() {
+            val web = webView ?: return
+            handler.postDelayed(this, 3000)
+            web.evaluateJavascript(jatraHealthScript) { result ->
+                if (webView === web && (result == "\"ok\"" || result == "\"frame\"")) {
+                    stopJatraWatch()
+                    jatraDeadSince = 0L
+                    jatraDeadSwitches = 0
+                    jatraRecoveredUrl = null
+                }
+            }
+        }
+    }
     // True once the current Jatrapala page's player has been shown.
     private var jatraShown = false
     // Checks in a row that found the same player.
@@ -419,6 +440,32 @@ class MainActivity : Activity() {
         })();
     """.trimIndent()
 
+    // "ok" = a video of the new page is playing; "frame" = the player is in a frame that cannot be
+    // checked; "no" = nothing is playing yet, or the previous page is still there.
+    private val jatraHealthScript = """
+        (function() {
+          if (window.__ispTvOld) return 'no';
+          function videos(doc) {
+            var found = Array.from(doc.querySelectorAll('video'));
+            Array.from(doc.querySelectorAll('iframe')).forEach(function(f) {
+              try { if (f.contentDocument) found = found.concat(videos(f.contentDocument)); } catch (e) {}
+            });
+            return found;
+          }
+          var playing = videos(document).some(function(v) {
+            return !v.paused && v.readyState >= 3 && v.currentTime > 0;
+          });
+          if (playing) return 'ok';
+          var player = document.querySelector('[data-isptv-player]');
+          if (player && player.tagName === 'IFRAME') {
+            var inner = null;
+            try { inner = player.contentDocument; } catch (e) {}
+            if (!inner) return 'frame';
+          }
+          return 'no';
+        })();
+    """.trimIndent()
+
     // Page structure for troubleshooting. Query strings are removed so tokens are not copied.
     private val pageReportScript = """
         (function() {
@@ -482,6 +529,9 @@ class MainActivity : Activity() {
     }
 
     private fun showHome() {
+        jatraDeadSince = 0L
+        jatraDeadSwitches = 0
+        jatraRecoveredUrl = null
         exitImmersiveMode()
         val compact = resources.configuration.screenHeightDp < 480
         val side = dp(if (compact) 28 else 48)
@@ -567,7 +617,7 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.2",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.3",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -964,6 +1014,30 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun stopJatraWatch() {
+        handler.removeCallbacks(jatraWatchdog)
+        handler.removeCallbacks(jatraHealth)
+    }
+
+    private fun recoverJatra() {
+        stopJatraWatch()
+        // A connection error has its own retry.
+        if (source != Source.JATRAPALA || webView == null || loadFailed) return
+        val url = jatraChannels.getOrNull(jatraIndex)?.first ?: return
+        jatraDeadSince = 0L
+        jatraDeadSwitches = 0
+        if (jatraRecoveredUrl == url) {
+            coverView?.visibility = View.GONE
+            showStatus("এই চ্যানেলটি চালু হচ্ছে না। অন্য চ্যানেলে যান।", 6000)
+            return
+        }
+        jatraRecoveredUrl = url
+        remember("jatrapala auto refresh, channel ${jatraIndex + 1}")
+        // The channel being opened is saved, so it opens again after the list has loaded.
+        openSource(Source.JATRAPALA)
+        showStatus("চ্যানেল আসছিল না, প্লেয়ার রিফ্রেশ হচ্ছে…", 0)
+    }
+
     private fun openJatraChannel(index: Int) {
         val channel = jatraChannels.getOrNull(index) ?: return
         jatraIndex = index
@@ -973,7 +1047,22 @@ class MainActivity : Activity() {
         jatraShown = false
         jatraStable = 0
         showCover("চ্যানেল চালু হচ্ছে…")
+        stopJatraWatch()
+        if (jatraRecoveredUrl != channel.first) jatraRecoveredUrl = null
+        val now = SystemClock.uptimeMillis()
+        if (jatraDeadSince == 0L) jatraDeadSince = now
+        jatraDeadSwitches++
+        // Marks the old page, whose video may keep playing until the new page arrives.
+        webView?.evaluateJavascript("window.__ispTvOld = true", null)
         webView?.loadUrl(channel.first)
+        // Several changes over half a minute with nothing playing: refresh without waiting longer.
+        if (jatraDeadSwitches >= 3 && now - jatraDeadSince > 30_000) {
+            loadFailed = false
+            recoverJatra()
+            return
+        }
+        handler.postDelayed(jatraHealth, 4000)
+        handler.postDelayed(jatraWatchdog, 20_000)
     }
 
     private fun showJatraPlayer(pageDone: Boolean) {
@@ -1023,7 +1112,7 @@ class MainActivity : Activity() {
             val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
             val boost = data.remove("soundBoost") as? String ?: "-"
             val page = data.toString(2)
-            val report = "ISP TV 2.2\nsound boost: $boost\n" +
+            val report = "ISP TV 2.3\nsound boost: $boost\n" +
                 "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"
