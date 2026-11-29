@@ -136,12 +136,15 @@ class MainActivity : Activity() {
             + 'video,iframe{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;z-index:2147483000!important;background:#000!important;border:0!important}';
           document.documentElement.appendChild(style);
 
-          // textContent is used because it still has the text when a button is hidden.
+          // The visible text is tried first. textContent is only a second chance, for a button that is
+          // hidden for a while; by itself it also includes hidden words, which would stop the match.
           function numberOf(el) {
-            var t = String(el.textContent || el.value || (el.getAttribute && el.getAttribute('aria-label')) || '')
-              .replace(/\s+/g, ' ').trim();
-            var m = /^Channel\s*(\d+)$/i.exec(t);
-            return m ? parseInt(m[1], 10) : 0;
+            var texts = [el.innerText, el.value, el.getAttribute && el.getAttribute('aria-label'), el.textContent];
+            for (var i = 0; i < texts.length; i++) {
+              var m = /^Channel\s*(\d+)$/i.exec(String(texts[i] || '').trim());
+              if (m) return parseInt(m[1], 10);
+            }
+            return 0;
           }
           // Every channel button seen so far. The page can hide or relabel one for a while,
           // and it must not drop out of the order, or the next press jumps over it.
@@ -149,17 +152,14 @@ class MainActivity : Activity() {
           function shown(el) {
             return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
           }
-          function rank(el) {
-            return (shown(el) ? 2 : 0) + (el.matches('button,a,[role=button],input') ? 1 : 0);
-          }
           function channels() {
             var byNumber = {};
             Array.from(document.querySelectorAll('button,a,[role=button],input[type=button],div,span')).forEach(function(el) {
               var n = numberOf(el);
               if (!n) return;
               var old = byNumber[n];
-              if (!old || rank(el) > rank(old)
-                  || (rank(el) === rank(old) && el.querySelectorAll('*').length < old.querySelectorAll('*').length)) byNumber[n] = el;
+              if (!old || (shown(el) && !shown(old))
+                  || (shown(el) === shown(old) && el.querySelectorAll('*').length < old.querySelectorAll('*').length)) byNumber[n] = el;
             });
             Object.keys(byNumber).forEach(function(n) { known[n] = byNumber[n]; });
             // A remembered button is reused while it is on the page and has not become another channel.
@@ -424,7 +424,18 @@ class MainActivity : Activity() {
         (function() {
           function clean(value) { return String(value || '').split('?')[0].split('#')[0]; }
           function pick(selector, limit, map) { return Array.from(document.querySelectorAll(selector)).slice(0, limit).map(map); }
+          function allVideos(doc) {
+            var found = Array.from(doc.querySelectorAll('video'));
+            Array.from(doc.querySelectorAll('iframe')).forEach(function(f) {
+              try { if (f.contentDocument) found = found.concat(allVideos(f.contentDocument)); } catch (e) {}
+            });
+            return found;
+          }
+          var reachable = allVideos(document);
+          var states = reachable.map(function(v) { return v.__ispTvBoost || 'not started'; });
           return {
+            soundBoost: !reachable.length ? 'not possible: the app cannot reach the video'
+              : states.indexOf('on') >= 0 ? 'on' : states.join(', '),
             page: clean(location.href),
             videos: pick('video', 5, function(v) {
               return clean(v.currentSrc || v.src) + ' muted=' + v.muted + ' volume=' + v.volume + ' paused=' + v.paused
@@ -556,7 +567,7 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.1",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.2",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -1009,8 +1020,11 @@ class MainActivity : Activity() {
     private fun showPageInfo() {
         val web = webView ?: return
         web.evaluateJavascript(pageReportScript) { result ->
-            val page = try { JSONObject(result ?: "{}").toString(2) } catch (e: Exception) { "{}" }
-            val report = "ISP TV 2.1\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
+            val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
+            val boost = data.remove("soundBoost") as? String ?: "-"
+            val page = data.toString(2)
+            val report = "ISP TV 2.2\nsound boost: $boost\n" +
+                "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"
             if (!isFinishing && webView === web) {
