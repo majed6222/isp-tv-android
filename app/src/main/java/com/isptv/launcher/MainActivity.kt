@@ -70,6 +70,8 @@ class MainActivity : Activity() {
     private var pagePoll: Runnable? = null
     // True once the current Jatrapala page's player has been shown.
     private var jatraShown = false
+    // Checks in a row that found the same player.
+    private var jatraStable = 0
 
     // Local portal: guards against one remote press arriving twice. The log helps troubleshooting.
     private var lastLocalChange = 0L
@@ -109,6 +111,17 @@ class MainActivity : Activity() {
     private val retryLoad = Runnable {
         val current = source
         if (current != null) webView?.loadUrl(startUrl(current))
+    }
+
+    // Temporary, until the cause of the two-channel jump is known.
+    private val localReport = Runnable {
+        webView?.evaluateJavascript("window.__ispTvReport ? window.__ispTvReport() : ''") { result ->
+            val text = result?.trim('"').orEmpty()
+            if (source == Source.LOCAL && text.isNotEmpty()) {
+                remember(text)
+                showStatus("পরীক্ষার তথ্য (ছবি তুলুন)\n$text", 12000)
+            }
+        }
     }
 
     private val prefs by lazy { getSharedPreferences("isp_tv", Context.MODE_PRIVATE) }
@@ -153,10 +166,22 @@ class MainActivity : Activity() {
 
           // The app remembers the current channel itself. Page focus is not used.
           window.__ispTvCurrent = 0;
+          window.__ispTvClicks = [];
+          var lastChange = '';
+          // For troubleshooting: every channel click since the press, including clicks made by the page itself.
+          window.__ispTvReport = function() {
+            var list = channels();
+            return lastChange + ' | click: ' + window.__ispTvClicks.join(',') + ' | page active: ' + (markedActive(list) || '?')
+              + ' | list(' + list.nums.length + '): ' + list.nums.slice(0, 12).join(',');
+          };
           document.addEventListener('click', function(e) {
             for (var el = e.target; el && el !== document.body; el = el.parentElement) {
               var n = numberOf(el);
-              if (n) { window.__ispTvCurrent = n; return; }
+              if (n) {
+                window.__ispTvCurrent = n;
+                window.__ispTvClicks.push(n + (e.isTrusted ? '(touch)' : ''));
+                return;
+              }
             }
           }, true);
 
@@ -176,6 +201,9 @@ class MainActivity : Activity() {
             if (idx < 0) idx = 0;
             idx = (idx + (direction > 0 ? 1 : -1) + list.nums.length) % list.nums.length;
             var n = list.nums[idx];
+            var before = list.nums[(idx - (direction > 0 ? 1 : -1) + list.nums.length) % list.nums.length];
+            lastChange = before + ' > ' + n;
+            window.__ispTvClicks = [];
             list.byNumber[n].click();
             window.__ispTvCurrent = n;
             return n;
@@ -250,7 +278,8 @@ class MainActivity : Activity() {
           }
           var player = document.querySelector('[data-isptv-player]') || largest('video')
             || (__PAGE_DONE__ ? largest('iframe') : earlyFrame());
-          if (!player) return false;
+          if (!player) return 0;
+          var seenBefore = player.hasAttribute('data-isptv-player');
           player.setAttribute('data-isptv-player', '1');
           var css = { position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', 'max-width': '100vw',
             'max-height': '100vh', margin: '0', 'object-fit': 'contain', 'z-index': '2147483647', background: '#000', border: '0' };
@@ -293,7 +322,9 @@ class MainActivity : Activity() {
               if (++ticks >= 40) clearInterval(window.__ispTvSoundTimer);
             }, 500);
           }
-          return true;
+          // 0 = nothing yet or a new player, 1 = same player as last time, 2 = and its video is playing.
+          if (!seenBefore) return 0;
+          return player.tagName === 'VIDEO' && !player.paused && player.readyState >= 3 ? 2 : 1;
         })();
     """.trimIndent()
 
@@ -433,7 +464,7 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v1.8",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v1.9",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -596,6 +627,7 @@ class MainActivity : Activity() {
                 if (url == "about:blank") return
                 loadFailed = false
                 jatraShown = false
+                jatraStable = 0
                 cancelPagePoll()
                 if (item == Source.JATRAPALA && !jatraFallback) showCover("চ্যানেল চালু হচ্ছে…")
                 showStatus("${item.title} চালু হচ্ছে…", 0)
@@ -748,6 +780,8 @@ class MainActivity : Activity() {
             if (number > 0) {
                 prefs.edit().putInt("last_channel", number).apply()
                 showStatus("Channel $number", 2000)
+                handler.removeCallbacks(localReport)
+                handler.postDelayed(localReport, 2000)
             } else {
                 showStatus("চ্যানেল বোতাম পাওয়া যায়নি", 2000)
             }
@@ -833,31 +867,47 @@ class MainActivity : Activity() {
         prefs.edit().putString("last_jatra_url", channel.first).apply()
         cancelPagePoll()
         handler.removeCallbacks(retryLoad)
+        jatraShown = false
+        jatraStable = 0
         showCover("চ্যানেল চালু হচ্ছে…")
         webView?.loadUrl(channel.first)
     }
 
     private fun showJatraPlayer(pageDone: Boolean) {
         var found = 0
-        // Applied a few times because players are often rebuilt after the page loads.
-        pollPage(jatraPlayerScript.replace("__PAGE_DONE__", pageDone.toString()), if (pageDone) 30 else 40, { result ->
-            if (result == "true") {
-                if (!jatraShown) {
-                    jatraShown = true
-                    coverView?.visibility = View.GONE
-                    val name = jatraChannels.getOrNull(jatraIndex)?.second.orEmpty()
-                    showStatus("${jatraIndex + 1}/${jatraChannels.size}  $name", 2500)
-                }
+        // Applied several times because players are often rebuilt while the page loads.
+        pollPage(jatraPlayerScript.replace("__PAGE_DONE__", pageDone.toString()), if (pageDone) 60 else 80, { result ->
+            val state = result.toIntOrNull() ?: 0
+            if (state == 0) {
+                jatraStable = 0
+            } else {
+                jatraStable++
                 found++
             }
-            found >= 10
+            // A playing video is shown quickly. Frames cannot be checked, so they must stay unchanged longer.
+            if (!jatraShown && ((state == 2 && jatraStable >= 2) || jatraStable >= 6)) revealJatraPlayer()
+            found >= 20
         }, {
             // Before the page has finished, a later attempt is still coming.
             if (pageDone && !jatraShown) {
                 coverView?.visibility = View.GONE
-                showStatus("ভিডিও প্লেয়ার শনাক্ত হয়নি", 4000)
+                if (found == 0) showStatus("ভিডিও প্লেয়ার শনাক্ত হয়নি", 4000)
             }
-        }, 500)
+        }, 250)
+    }
+
+    // The cover is removed only after WebView has drawn the full-screen player.
+    private fun revealJatraPlayer() {
+        val web = webView ?: return
+        jatraShown = true
+        web.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (webView !== web || !jatraShown) return
+                coverView?.visibility = View.GONE
+                val name = jatraChannels.getOrNull(jatraIndex)?.second.orEmpty()
+                showStatus("${jatraIndex + 1}/${jatraChannels.size}  $name", 2500)
+            }
+        })
     }
 
     private fun channelsAvailable(): Boolean =
@@ -867,7 +917,7 @@ class MainActivity : Activity() {
         val web = webView ?: return
         web.evaluateJavascript(pageReportScript) { result ->
             val page = try { JSONObject(result ?: "{}").toString(2) } catch (e: Exception) { "{}" }
-            val report = "ISP TV 1.8\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
+            val report = "ISP TV 1.9\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"
             if (!isFinishing && webView === web) {
