@@ -113,13 +113,13 @@ class MainActivity : Activity() {
         if (current != null) webView?.loadUrl(startUrl(current))
     }
 
-    // Temporary, until the cause of the two-channel jump is known.
+    // Temporary, until the two-channel jump is confirmed fixed on the TV.
     private val localReport = Runnable {
         webView?.evaluateJavascript("window.__ispTvReport ? window.__ispTvReport() : ''") { result ->
             val text = result?.trim('"').orEmpty()
             if (source == Source.LOCAL && text.isNotEmpty()) {
                 remember(text)
-                showStatus("পরীক্ষার তথ্য (ছবি তুলুন)\n$text", 12000)
+                if (text.startsWith("problem")) showStatus("পরীক্ষার তথ্য (ছবি তুলুন)\n$text", 12000)
             }
         }
     }
@@ -136,19 +136,39 @@ class MainActivity : Activity() {
             + 'video,iframe{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;z-index:2147483000!important;background:#000!important;border:0!important}';
           document.documentElement.appendChild(style);
 
+          // textContent is used because it still has the text when a button is hidden.
           function numberOf(el) {
-            var t = (el.innerText || el.value || (el.getAttribute && el.getAttribute('aria-label')) || '').trim();
+            var t = String(el.textContent || el.value || (el.getAttribute && el.getAttribute('aria-label')) || '')
+              .replace(/\s+/g, ' ').trim();
             var m = /^Channel\s*(\d+)$/i.exec(t);
             return m ? parseInt(m[1], 10) : 0;
+          }
+          // Every channel button seen so far. The page can hide or relabel one for a while,
+          // and it must not drop out of the order, or the next press jumps over it.
+          var known = {};
+          function shown(el) {
+            return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+          }
+          function rank(el) {
+            return (shown(el) ? 2 : 0) + (el.matches('button,a,[role=button],input') ? 1 : 0);
           }
           function channels() {
             var byNumber = {};
             Array.from(document.querySelectorAll('button,a,[role=button],input[type=button],div,span')).forEach(function(el) {
               var n = numberOf(el);
-              if (!n || !el.getClientRects().length) return;
-              if (!byNumber[n] || el.querySelectorAll('*').length < byNumber[n].querySelectorAll('*').length) byNumber[n] = el;
+              if (!n) return;
+              var old = byNumber[n];
+              if (!old || rank(el) > rank(old)
+                  || (rank(el) === rank(old) && el.querySelectorAll('*').length < old.querySelectorAll('*').length)) byNumber[n] = el;
             });
-            var nums = Object.keys(byNumber).map(Number).sort(function(a, b) { return a - b; });
+            Object.keys(byNumber).forEach(function(n) { known[n] = byNumber[n]; });
+            // A remembered button is reused while it is on the page and has not become another channel.
+            Object.keys(known).forEach(function(n) {
+              if (byNumber[n]) return;
+              var el = known[n], now = numberOf(el);
+              if (el.isConnected && (!now || now === Number(n))) byNumber[n] = el;
+            });
+            var nums = Object.keys(known).map(Number).sort(function(a, b) { return a - b; });
             return { byNumber: byNumber, nums: nums };
           }
           function markedActive(list) {
@@ -168,10 +188,14 @@ class MainActivity : Activity() {
           window.__ispTvCurrent = 0;
           window.__ispTvClicks = [];
           var lastChange = '';
+          var lastTarget = 0;
+          var lastProblem = false;
           // For troubleshooting: every channel click since the press, including clicks made by the page itself.
           window.__ispTvReport = function() {
             var list = channels();
-            return lastChange + ' | click: ' + window.__ispTvClicks.join(',') + ' | page active: ' + (markedActive(list) || '?')
+            var other = window.__ispTvClicks.some(function(c) { return parseInt(c, 10) !== lastTarget; });
+            return (lastProblem || other ? 'problem | ' : '') + lastChange + ' | click: ' + window.__ispTvClicks.join(',')
+              + ' | page active: ' + (markedActive(list) || '?')
               + ' | list(' + list.nums.length + '): ' + list.nums.slice(0, 12).join(',');
           };
           document.addEventListener('click', function(e) {
@@ -196,23 +220,34 @@ class MainActivity : Activity() {
 
           window.__ispTvChangeChannel = function(direction) {
             var list = channels();
-            if (!list.nums.length) return 0;
-            var idx = list.nums.indexOf(window.__ispTvCurrent || markedActive(list));
-            if (idx < 0) idx = 0;
-            idx = (idx + (direction > 0 ? 1 : -1) + list.nums.length) % list.nums.length;
-            var n = list.nums[idx];
-            var before = list.nums[(idx - (direction > 0 ? 1 : -1) + list.nums.length) % list.nums.length];
-            lastChange = before + ' > ' + n;
-            window.__ispTvClicks = [];
-            list.byNumber[n].click();
-            window.__ispTvCurrent = n;
-            return n;
+            var count = list.nums.length;
+            if (!count) return 0;
+            var step = direction > 0 ? 1 : -1;
+            var from = window.__ispTvCurrent || markedActive(list) || list.nums[0];
+            var idx = Math.max(list.nums.indexOf(from), 0);
+            var missing = [];
+            for (var i = 0; i < count; i++) {
+              idx = (idx + step + count) % count;
+              var n = list.nums[idx], el = list.byNumber[n];
+              if (!el) { missing.push(n); continue; }
+              lastTarget = n;
+              lastProblem = missing.length > 0;
+              lastChange = from + ' > ' + n + (shown(el) ? '' : ' (hidden button)')
+                + (numberOf(el) === n ? '' : ' (changed text)') + (missing.length ? ' | missing: ' + missing.join(',') : '');
+              window.__ispTvClicks = [];
+              el.click();
+              window.__ispTvCurrent = n;
+              return n;
+            }
+            return 0;
           };
 
           // Wait for the buttons, restore the last channel, and start paused video.
           var saved = __SAVED_CHANNEL__;
           var restored = false;
           var tries = 0;
+          // Keeps the list of buttons up to date while the page is open.
+          setInterval(channels, 3000);
           var timer = setInterval(function() {
             tries++;
             if (!restored) {
@@ -521,7 +556,7 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.0",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.1",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -975,7 +1010,7 @@ class MainActivity : Activity() {
         val web = webView ?: return
         web.evaluateJavascript(pageReportScript) { result ->
             val page = try { JSONObject(result ?: "{}").toString(2) } catch (e: Exception) { "{}" }
-            val report = "ISP TV 2.0\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
+            val report = "ISP TV 2.1\nsource: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"
             if (!isFinishing && webView === web) {
