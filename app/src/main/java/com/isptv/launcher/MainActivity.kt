@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -44,7 +45,9 @@ class MainActivity : Activity() {
 
     private enum class Source(val key: String, val title: String, val subtitle: String, val url: String) {
         LOCAL("local", "Local ISP TV", "সরাসরি লাইভ চ্যানেল", "http://172.17.50.112"),
-        JATRAPALA("jatrapala", "Jatrapala Live TV", "সরাসরি লাইভ চ্যানেল", "http://jatrapala.com/live-tv.html")
+        JATRAPALA("jatrapala", "Jatrapala Live TV", "সরাসরি লাইভ চ্যানেল", "http://jatrapala.com/live-tv.html"),
+        // Opens its own screen, see YouTubeActivity.
+        YOUTUBE("youtube", "YouTube Live", "বাংলা নিউজ ও স্পোর্টস", "")
     }
 
     private var webView: WebView? = null
@@ -615,13 +618,13 @@ class MainActivity : Activity() {
         for (item in Source.values()) {
             val card = sourceCard(item, item.key == last)
             row.addView(card, LinearLayout.LayoutParams(0, dp(if (compact) 170 else 220), 1f).apply {
-                setMargins(dp(12), 0, dp(12), 0)
+                setMargins(dp(10), 0, dp(10), 0)
             })
             if (focusTarget == null || item.key == last) focusTarget = card
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.4",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.5",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -703,8 +706,9 @@ class MainActivity : Activity() {
 
     private fun sourceCard(item: Source, lastWatched: Boolean): View {
         val local = item == Source.LOCAL
-        val dim = if (local) "#12304F" else "#3A1E45"
-        val bright = if (local) "#1677C8" else "#8A3A8F"
+        val youtube = item == Source.YOUTUBE
+        val dim = if (local) "#12304F" else if (youtube) "#451A1E" else "#3A1E45"
+        val bright = if (local) "#1677C8" else if (youtube) "#A8323C" else "#8A3A8F"
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.BOTTOM
@@ -737,6 +741,11 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- Player
 
     private fun openSource(item: Source) {
+        if (item == Source.YOUTUBE) {
+            prefs.edit().putString("last_source", item.key).apply()
+            startActivity(Intent(this, YouTubeActivity::class.java))
+            return
+        }
         closePlayer()
         source = item
         lastStreamUrl = null
@@ -1117,7 +1126,7 @@ class MainActivity : Activity() {
             val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
             val boost = data.remove("soundBoost") as? String ?: "-"
             val page = data.toString(2)
-            val report = "ISP TV 2.4\nsound boost: $boost\n" +
+            val report = "ISP TV 2.5\nsound boost: $boost\n" +
                 "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"
