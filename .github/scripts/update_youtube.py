@@ -14,7 +14,8 @@ import urllib.request
 
 LIST_FILE = 'app/src/main/assets/youtube.json'
 # search.list allows 100 calls a day. Two per run, every 30 minutes, is at most 96.
-SEARCHES_PER_RUN = 2
+# A run started by hand does more, to fill in newly added channels at once.
+SEARCHES_PER_RUN = int(os.environ.get('SEARCHES_PER_RUN') or 2)
 VIDEO_ID = re.compile(r'(?:youtube\.com/(?:live/|watch\?v=|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])')
 # Titles that usually belong to a channel's round-the-clock stream, not a single programme.
 MAIN_STREAM = ('live tv', 'tv live', 'লাইভ টিভি', 'টিভি লাইভ', 'টিভি সরাসরি', 'সরাসরি টিভি', '24/7')
@@ -56,11 +57,14 @@ def update(entries, call, turn):
         match = VIDEO_ID.search(entry.get('url', ''))
         if match:
             ids[number] = match.group(1)
+        elif not entry.get('url') and entry.get('channelId'):
+            pass  # a new channel: its first live link is searched for below
         else:
             log.append(f"{entry.get('name')}: the link was not understood")
-    details = video_details(call, sorted(set(ids.values())))
+    details = video_details(call, sorted(set(ids.values()))) if ids else {}
 
-    ended = []
+    # New channels have no link yet.
+    ended = [number for number, entry in enumerate(entries) if not entry.get('url') and entry.get('channelId')]
     for number, video in ids.items():
         entry, item = entries[number], details.get(video)
         if item:

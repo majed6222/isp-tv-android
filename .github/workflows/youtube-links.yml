@@ -20,6 +20,7 @@ jobs:
       - name: Find new links for ended live streams
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          SEARCHES_PER_RUN: ${{ github.event_name == 'workflow_dispatch' && '25' || '2' }}
         run: python3 .github/scripts/update_youtube.py
       - name: Save the list if it changed
         run: |
