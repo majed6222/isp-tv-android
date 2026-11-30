@@ -63,15 +63,34 @@ def best(items, wanted=''):
     return sorted(items, key=order)[0]
 
 
+def find_channels(entries, call):
+    """Looks up the channelId of entries that were added with only a YouTube "handle"."""
+    log = []
+    for entry in entries:
+        if entry.get('channelId') or not entry.get('handle'):
+            continue
+        try:
+            items = call('channels', part='snippet', forHandle=entry['handle']).get('items', [])
+        except urllib.error.HTTPError as error:
+            log.append(f"channel lookup stopped: HTTP {error.code}")
+            break
+        if items:
+            entry['channelId'] = items[0]['id']
+            log.append(f"{entry['name']}: {entry['handle']} is channel: {items[0]['snippet'].get('title', '?')}")
+        else:
+            log.append(f"{entry['name']}: no channel has the handle {entry['handle']}")
+    return log
+
+
 def update(entries, call, turn):
     """Changes entries in place. Returns messages for the log."""
-    log = []
+    log = find_channels(entries, call)
     ids = {}
     for number, entry in enumerate(entries):
         match = VIDEO_ID.search(entry.get('url', ''))
         if match:
             ids[number] = match.group(1)
-        elif not entry.get('url') and entry.get('channelId'):
+        elif not entry.get('url') and (entry.get('channelId') or entry.get('handle')):
             pass  # a new channel: its first live link is searched for below
         else:
             log.append(f"{entry.get('name')}: the link was not understood")

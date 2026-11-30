@@ -23,5 +23,20 @@
   {"group": "স্পোর্টস", "name": "Sports Central", "url": "https://www.youtube.com/live/oiwAHRHrDo4", "channelId": "UC-fzWbU1zavz77kP1gPPdSg"},
   {"group": "বিনোদন", "name": "Rtv", "url": "https://www.youtube.com/live/5hN3Y1bje-c", "channelId": "UCR0hSGudjeZfnGL3uodU9Sw"},
   {"group": "বিনোদন", "name": "BTV", "url": "", "channelId": "UClzwimpLoZu9us9MwalLbtA"},
-  {"group": "বিনোদন", "name": "ARY Digital", "url": "https://www.youtube.com/live/1k5dM9-_DyA", "channelId": "UC4JCksJF76g_MdzPVBJoC3Q"}
+  {"group": "বিনোদন", "name": "ARY Digital", "url": "https://www.youtube.com/live/1k5dM9-_DyA", "channelId": "UC4JCksJF76g_MdzPVBJoC3Q"},
+  {"group": "English News", "name": "BBC News", "url": "", "handle": "@BBCNews"},
+  {"group": "English News", "name": "Al Jazeera English", "url": "", "handle": "@aljazeeraenglish"},
+  {"group": "English News", "name": "Sky News", "url": "", "handle": "@SkyNews"},
+  {"group": "English News", "name": "DW News", "url": "", "handle": "@dwnews"},
+  {"group": "English News", "name": "France 24 English", "url": "", "handle": "@FRANCE24English"},
+  {"group": "English News", "name": "Bloomberg Television", "url": "", "handle": "@markets"},
+  {"group": "English News", "name": "WION", "url": "", "handle": "@WION"},
+  {"group": "English News", "name": "TRT World", "url": "", "handle": "@trtworld"},
+  {"group": "English News", "name": "NHK World Japan", "url": "", "handle": "@NHKWORLDJAPAN"},
+  {"group": "English News", "name": "CNA", "url": "", "handle": "@channelnewsasia"},
+  {"group": "English News", "name": "CBS News", "url": "", "handle": "@CBSNews"},
+  {"group": "English News", "name": "ABC News", "url": "", "handle": "@ABCNews"},
+  {"group": "English News", "name": "NBC News", "url": "", "handle": "@NBCNews"},
+  {"group": "English News", "name": "Euronews", "url": "", "handle": "@euronews"},
+  {"group": "English News", "name": "Reuters", "url": "", "handle": "@Reuters"}
 ]
