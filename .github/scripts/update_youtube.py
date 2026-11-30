@@ -40,6 +40,18 @@ def playable_live(item):
     return item['snippet'].get('liveBroadcastContent') == 'live' and item.get('status', {}).get('embeddable', False)
 
 
+def problem(item):
+    """Says why a linked video is being replaced."""
+    if not item:
+        return 'video not found (removed or private)'
+    state = item['snippet'].get('liveBroadcastContent')
+    if state == 'upcoming':
+        return 'video has not started yet'
+    if state != 'live':
+        return 'video is not live now'
+    return 'video is live, but its owner does not allow it to play in other apps'
+
+
 def best(items, wanted=''):
     """Prefers the entry's own "match" words, then a main-stream title, then the longest running stream."""
     def order(item):
@@ -72,6 +84,7 @@ def update(entries, call, turn):
             entry['channelId'] = item['snippet']['channelId']
         if item and playable_live(item):
             continue
+        log.append(f"{entry['name']}: {problem(item)}")
         if entry.get('channelId'):
             ended.append(number)
         else:
