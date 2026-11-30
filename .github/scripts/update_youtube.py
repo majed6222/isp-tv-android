@@ -1,5 +1,7 @@
 """Replaces ended YouTube live links in youtube.json, using the official YouTube Data API.
 
+An ended stream without a replacement gets an empty link, which hides it in the app.
+
 The API key comes from the YOUTUBE_API_KEY repository secret and is sent in a header,
 so it never appears in an address or a log.
 """
@@ -86,6 +88,8 @@ def update(entries, call, turn):
             continue
         log.append(f"{entry['name']}: {problem(item)}")
         if entry.get('channelId'):
+            # The app hides an entry without a link, until a new live stream is found.
+            entry['url'] = ''
             ended.append(number)
         else:
             log.append(f"{entry['name']}: video not found and its channel is unknown. Paste a current link once.")
@@ -104,11 +108,13 @@ def update(entries, call, turn):
         candidates = [item for item in video_details(call, found).values()
                       if playable_live(item) and item['snippet']['channelId'] == entry['channelId']] if found else []
         if not candidates:
-            log.append(f"{entry['name']}: no live stream now, old link kept")
+            log.append(f"{entry['name']}: no live stream now, hidden in the app")
             continue
         chosen = best(candidates, entry.get('match', ''))
         entry['url'] = 'https://www.youtube.com/live/' + chosen['id']
-        log.append(f"{entry['name']}: new link {entry['url']}")
+        snippet = chosen['snippet']
+        log.append(f"{entry['name']}: new link {entry['url']} | channel: {snippet.get('channelTitle', '?')}"
+                   f" | title: {snippet.get('title', '?')}")
     return log
 
 
