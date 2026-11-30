@@ -1,11 +1,8 @@
 [
-  {"group": "বাংলাদেশ নিউজ", "name": "Ekushey ETV", "url": "https://www.youtube.com/live/AjbyTpC63AI", "channelId": "UCBQxpxkI2qLRAFR_6PNdwIA"},
   {"group": "বাংলাদেশ নিউজ", "name": "Channel 24", "url": "https://www.youtube.com/live/WMlDSbd6uB0", "channelId": "UCHLqIOMPk20w-6cFgkA90jw"},
   {"group": "বাংলাদেশ নিউজ", "name": "Jamuna TV", "url": "https://www.youtube.com/live/5maMrbKaoM0", "channelId": "UCDj9HHrRUzlsTuPQN0PHxjw"},
   {"group": "বাংলাদেশ নিউজ", "name": "Somoy TV", "url": "https://www.youtube.com/live/fgE8lfBehFc", "channelId": "UCxHoBXkY88Tb8z1Ssj6CWsQ"},
-  {"group": "বাংলাদেশ নিউজ", "name": "Kalbela News", "url": "https://www.youtube.com/live/W8OaTq9fVgY", "channelId": "UCRt2klyaxgx89vPF8cFMfnQ"},
   {"group": "বাংলাদেশ নিউজ", "name": "Star News", "url": "https://www.youtube.com/live/TQjW4LXchXc", "channelId": "UC2HXZuHFLddZib4gDl1m6cA"},
-  {"group": "বাংলাদেশ নিউজ", "name": "GTV News", "url": "", "channelId": "UCjIi0uZg4h5Ar8gvLDTrGwA"},
   {"group": "বাংলাদেশ নিউজ", "name": "Ekhon TV", "url": "https://www.youtube.com/live/VfTpNyBbvEQ", "channelId": "UCWVqdPTigfQ-cSNwG7O9MeA"},
   {"group": "বাংলাদেশ নিউজ", "name": "Ekattor TV", "url": "https://www.youtube.com/live/fnIr_EbK6PM", "channelId": "UCtqvtAVmad5zywaziN6CbfA"},
   {"group": "বাংলাদেশ নিউজ", "name": "News 24", "url": "https://www.youtube.com/live/NRTmYmST9sM", "channelId": "UCb2O5Uo4a26CdTE7_2QA-jA"},
@@ -13,7 +10,9 @@
   {"group": "বাংলাদেশ নিউজ", "name": "Independent TV", "url": "https://www.youtube.com/live/iWq2kH0iq2Q", "channelId": "UCATUkaOHwO9EP_W87zCiPbA"},
   {"group": "বাংলাদেশ নিউজ", "name": "DBC News", "url": "https://www.youtube.com/live/5dAD8uAyqdE", "channelId": "UCUvXoiDEKI8VZJrr58g4VAw"},
   {"group": "বাংলাদেশ নিউজ", "name": "ATN News", "url": "https://www.youtube.com/live/bZqFWp75N38", "channelId": "UCKlhfq1ILoAFav7iw5iCnfA"},
-  {"group": "বাংলাদেশ নিউজ", "name": "BanglaVision News", "url": "", "channelId": "UCA4y9g_GRdNrZLH_u5LLSdw"},
+  {"group": "বাংলাদেশ নিউজ", "name": "NTV", "url": "https://www.youtube.com/live/bzkwxuW8Z4k", "channelId": "UC0V3IJCnr6ZNjB9t_GLhFFA"},
+  {"group": "বাংলাদেশ নিউজ", "name": "BanglaVision", "url": "https://www.youtube.com/live/WIsPQlDw7CA"},
+  {"group": "বাংলাদেশ নিউজ", "name": "Channel One News", "url": "https://www.youtube.com/live/P6ASF9n4l0Q"},
   {"group": "কলকাতা নিউজ", "name": "ABP Ananda", "url": "https://www.youtube.com/live/PKwLsAu-z10", "channelId": "UCv3rFzn-GHGtqzXiaq3sWNg"},
   {"group": "কলকাতা নিউজ", "name": "Zee 24 Ghanta", "url": "https://www.youtube.com/live/vbsu2puWDz8", "channelId": "UCdF5Q5QVbYstYrTfpgUl0ZA"},
   {"group": "কলকাতা নিউজ", "name": "TV9 Bangla", "url": "https://www.youtube.com/live/4P_P5KAn7AU", "channelId": "UCHCR4UFsGwd_VcDa0-a4haw"},
@@ -21,11 +20,9 @@
   {"group": "কলকাতা নিউজ", "name": "News18 Bangla", "url": "https://www.youtube.com/live/6Ec7bnQVO44", "channelId": "UCbf0XHULBkTfv2hBjaaDw9Q"},
   {"group": "কলকাতা নিউজ", "name": "Kolkata TV", "url": "https://www.youtube.com/live/D1NMci92BKg", "channelId": "UCNvCQpcafnbW4KQ8X7oQ9kg"},
   {"group": "কলকাতা নিউজ", "name": "Calcutta News", "url": "https://www.youtube.com/live/jct0EvU-wt8", "channelId": "UCJ3I6MHOz5exARlTW_meOGQ"},
-  {"group": "স্পোর্টস", "name": "T Sports", "url": "https://www.youtube.com/live/378QzWgVgfA", "channelId": "UC2t9imwIR7xlDfma3CmRKJQ"},
-  {"group": "স্পোর্টস", "name": "GTV Sports", "url": "", "channelId": "UCXuHIkEezOy_b1pnkN0-TIg"},
-  {"group": "বিনোদন", "name": "NTV", "url": "https://www.youtube.com/live/bzkwxuW8Z4k", "channelId": "UC0V3IJCnr6ZNjB9t_GLhFFA"},
-  {"group": "বিনোদন", "name": "GTV", "url": "", "channelId": "UCCNGtLTGyYKm6RhVzrnyPCA"},
+  {"group": "স্পোর্টস", "name": "Sports Central", "url": "https://www.youtube.com/live/oiwAHRHrDo4"},
   {"group": "বিনোদন", "name": "Rtv", "url": "https://www.youtube.com/live/5hN3Y1bje-c", "channelId": "UCR0hSGudjeZfnGL3uodU9Sw"},
-  {"group": "বিনোদন", "name": "Maasranga TV", "url": "", "channelId": "UCJGnNvYgPpUhd7ImU9diBSQ"},
-  {"group": "বিনোদন", "name": "DD Bangla", "url": "", "channelId": "UClcW8Lfj5zE67tvsQ27lb_g"}
+  {"group": "বিনোদন", "name": "BTV", "url": "https://www.youtube.com/live/KxtFjfDtabc"},
+  {"group": "বিনোদন", "name": "My TV", "url": "https://www.youtube.com/live/zaIwMVdeqBo"},
+  {"group": "বিনোদন", "name": "ARY Digital", "url": "https://www.youtube.com/live/1k5dM9-_DyA"}
 ]
