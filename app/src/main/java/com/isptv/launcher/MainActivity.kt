@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -14,14 +15,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.BaseAdapter
-import android.widget.ListView
-import android.widget.TextClock
 import android.view.WindowManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -31,15 +30,18 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.Calendar
 import kotlin.concurrent.thread
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
 
@@ -100,6 +102,23 @@ class MainActivity : Activity() {
     // Local portal: guards against one remote press arriving twice. The log helps troubleshooting.
     private var lastLocalChange = 0L
     private var lastRefresh = 0L
+
+    // Brightness. Touch devices change this app's screen brightness. Without touch (TV) the picture
+    // is dimmed with a black layer, because an app usually cannot change a TV's backlight.
+    // Some TV boxes also report a touchscreen, so TV devices are excluded.
+    private val hasTouch by lazy {
+        packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+            && !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+    private var dimView: View? = null
+    // -1 = not changed, so the phone's own setting applies. Kept only while the app is open.
+    private var phoneBrightness = -1
+    private var brightnessMode = false
+    private var ignoreOkRelease = false
+    private var brightnessSwipe = false
+    private var touchInBrightnessZone = false
+    private var brightnessAtTouch = 100
+    private val leaveBrightnessMode = Runnable { brightnessMode = false }
     private val remoteLog = ArrayDeque<String>()
 
     // Home header.
@@ -625,7 +644,7 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   v2.7",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.8",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -782,6 +801,7 @@ class MainActivity : Activity() {
                 customViewCallback = callback
                 root.addView(view, FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                dimView?.bringToFront()
                 enterImmersiveMode()
             }
 
@@ -855,6 +875,10 @@ class MainActivity : Activity() {
         }
         root.addView(cover, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val dim = View(this).apply { setBackgroundColor(Color.BLACK) }
+        root.addView(dim, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        dimView = dim
         val controls = buildTouchControls()
         root.addView(controls, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -880,6 +904,7 @@ class MainActivity : Activity() {
         statusView = status
         setContentView(root)
         enterImmersiveMode()
+        applyBrightness()
         web.loadUrl(item.url)
         web.requestFocus()
     }
@@ -920,6 +945,11 @@ class MainActivity : Activity() {
         touchControls = null
         playerRoot = null
         statusView = null
+        dimView = null
+        brightnessMode = false
+        ignoreOkRelease = false
+        brightnessSwipe = false
+        setScreenBrightness(-1)
         source = null
         reloadOnStart = false
     }
@@ -1142,7 +1172,7 @@ class MainActivity : Activity() {
             val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
             val boost = data.remove("soundBoost") as? String ?: "-"
             val page = data.toString(2)
-            val report = "ISP TV 2.7\nsound boost: $boost\n" +
+            val report = "ISP TV 2.8\nsound boost: $boost\n" +
                 "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"
@@ -1354,6 +1384,59 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---------------------------------------------------------------- Brightness
+
+    private val lowestBrightness get() = if (hasTouch) 5 else 20
+
+    private fun brightness(): Int {
+        if (!hasTouch) return prefs.getInt("tv_brightness", 100)
+        if (phoneBrightness >= 0) return phoneBrightness
+        // Starts from the phone's own level. Reading it needs no permission.
+        val system = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        return (system * 100 / 255).coerceIn(lowestBrightness, 100)
+    }
+
+    private fun setBrightness(percent: Int) {
+        val value = percent.coerceIn(lowestBrightness, 100)
+        if (hasTouch) phoneBrightness = value else prefs.edit().putInt("tv_brightness", value).apply()
+        applyBrightness()
+    }
+
+    private fun applyBrightness() {
+        if (hasTouch) {
+            dimView?.visibility = View.GONE
+            setScreenBrightness(phoneBrightness)
+        } else {
+            val value = brightness()
+            // At 100% the layer is removed completely.
+            dimView?.visibility = if (value >= 100) View.GONE else View.VISIBLE
+            dimView?.alpha = (100 - value) / 100f
+        }
+    }
+
+    /** Changes only this app's window. -1 gives the screen back to the phone's setting. */
+    private fun setScreenBrightness(percent: Int) {
+        val wanted = if (percent < 0) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else percent / 100f
+        val attributes = window.attributes
+        if (attributes.screenBrightness != wanted) {
+            attributes.screenBrightness = wanted
+            window.attributes = attributes
+        }
+    }
+
+    private fun showBrightnessMode() {
+        brightnessMode = true
+        handler.removeCallbacks(leaveBrightnessMode)
+        handler.postDelayed(leaveBrightnessMode, 5000)
+        showStatus("☀ ব্রাইটনেস ${brightness()}%\n▲ ▼ কমান-বাড়ান   •   OK = শেষ", 5000)
+    }
+
+    private fun closeBrightnessMode() {
+        brightnessMode = false
+        handler.removeCallbacks(leaveBrightnessMode)
+        showStatus("☀ ব্রাইটনেস ${brightness()}%", 1500)
+    }
+
     // ---------------------------------------------------------------- Touch (phones)
 
     private val hideTouchControls = Runnable { touchControls?.visibility = View.GONE }
@@ -1401,14 +1484,33 @@ class MainActivity : Activity() {
     }
 
     // A tap shows the buttons. Swipe up = next channel, swipe down = previous channel.
+    // A swipe that starts in the left quarter of the screen changes the brightness instead.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (webView != null && channelPanel == null) {
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val action = event.actionMasked
+            if (action == MotionEvent.ACTION_DOWN) {
                 touchStartX = event.rawX
                 touchStartY = event.rawY
                 touchStartedOnControls = isInside(touchControls, event.rawX, event.rawY)
+                brightnessSwipe = false
+                touchInBrightnessZone = !touchStartedOnControls
+                    && event.rawX < window.decorView.width * 0.25f
+                if (touchInBrightnessZone) brightnessAtTouch = brightness()
                 revealTouchControls()
-            } else if (event.actionMasked == MotionEvent.ACTION_UP && !touchStartedOnControls && channelsAvailable()) {
+            } else if (action == MotionEvent.ACTION_MOVE && touchInBrightnessZone && event.pointerCount == 1) {
+                val dx = event.rawX - touchStartX
+                val dy = event.rawY - touchStartY
+                if (!brightnessSwipe && Math.abs(dy) > dp(24) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                    brightnessSwipe = true
+                }
+                if (brightnessSwipe) {
+                    // A swipe over most of the screen height covers the whole range.
+                    val change = (-dy / (window.decorView.height.coerceAtLeast(1) * 0.8f) * 100).toInt()
+                    setBrightness(brightnessAtTouch + change)
+                    showStatus("☀ ব্রাইটনেস ${brightness()}%", 1500)
+                }
+            } else if (action == MotionEvent.ACTION_UP && !touchStartedOnControls && !touchInBrightnessZone
+                    && channelsAvailable()) {
                 val dx = event.rawX - touchStartX
                 val dy = event.rawY - touchStartY
                 if (Math.abs(dy) > dp(70) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
@@ -1426,6 +1528,32 @@ class MainActivity : Activity() {
         if (webView == null) return super.dispatchKeyEvent(event)
         val firstPress = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         if (firstPress) remember("key ${KeyEvent.keyCodeToString(event.keyCode)} scan ${event.scanCode}")
+
+        val okKey = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
+        // The button that opened brightness mode is still held down; its release does nothing.
+        if (okKey && ignoreOkRelease) {
+            if (event.action == KeyEvent.ACTION_UP) ignoreOkRelease = false
+            return true
+        }
+        if (brightnessMode) {
+            val change = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT -> 10
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT -> -10
+                else -> 0
+            }
+            if (change != 0) {
+                // Only the press changes the level; holding the button keeps changing it.
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    setBrightness(brightness() + change)
+                    showBrightnessMode()
+                }
+                return true
+            }
+            if (okKey || event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_UP) closeBrightnessMode()
+                return true
+            }
+        }
 
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) {
@@ -1485,7 +1613,12 @@ class MainActivity : Activity() {
                 return true
             }
             if (isOk && customView == null) {
-                if (event.action == KeyEvent.ACTION_UP) showStatus("◀ চ্যানেল লিস্ট   •   ▶ রিফ্রেশ", 2500)
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 1) {
+                    ignoreOkRelease = true
+                    showBrightnessMode()
+                } else if (event.action == KeyEvent.ACTION_UP) {
+                    showStatus("◀ চ্যানেল লিস্ট   •   ▶ রিফ্রেশ   •   OK চেপে ধরুন: ব্রাইটনেস", 3000)
+                }
                 return true
             }
         }

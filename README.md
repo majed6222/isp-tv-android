@@ -11,11 +11,14 @@ Android TV and phone app for watching Jatrapala Live TV and a local ISP TV porta
 | Next / previous channel | CH+ / CH- or Up / Down | Swipe up / down |
 | Channel list | Left | Tap, then the list button |
 | Refresh Jatrapala or Local ISP TV | Right | Tap, then ⟳ |
+| Brightness (Jatrapala and Local ISP TV) | Hold OK, then Up / Down | Swipe up / down in the left quarter |
 | Category in the list | Left / Right | Arrow buttons |
 | Add or remove a favourite | Hold OK | Long press |
 | Close the list / go Home | Back | Back |
 
 Categories are guessed from channel names.
+
+On a TV the brightness control dims the picture inside the app; it cannot make the picture brighter than the TV's own setting. On a phone it changes the screen brightness for this app only.
 
 The Home screen shows the date, the Bengali date and season, and current weather from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0, free for non-commercial use). The app does not ask for location permission. In automatic mode, ipwho.is estimates the place from the internet connection; selecting the weather box lets you pick a district instead, and then ipwho.is is not used.
 
