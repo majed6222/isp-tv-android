@@ -99,6 +99,7 @@ class MainActivity : Activity() {
 
     // Local portal: guards against one remote press arriving twice. The log helps troubleshooting.
     private var lastLocalChange = 0L
+    private var lastRefresh = 0L
     private val remoteLog = ArrayDeque<String>()
 
     // Home header.
@@ -624,7 +625,7 @@ class MainActivity : Activity() {
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀ বা ☰: Channel list   •   v2.6",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   v2.7",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -954,6 +955,21 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Opens the current source again. The last watched channel comes back. */
+    private fun refreshPlayer() {
+        val item = source ?: return
+        val now = SystemClock.uptimeMillis()
+        // A second press would only start the same loading again.
+        if (now - lastRefresh < 3000) return
+        lastRefresh = now
+        jatraRecoveredUrl = null
+        jatraDeadSince = 0L
+        jatraDeadSwitches = 0
+        remember("manual refresh")
+        openSource(item)
+        showStatus("রিফ্রেশ হচ্ছে…", 0)
+    }
+
     private fun remember(line: String) {
         remoteLog.addLast("${SystemClock.uptimeMillis() % 100_000} $line")
         while (remoteLog.size > 12) remoteLog.removeFirst()
@@ -1126,7 +1142,7 @@ class MainActivity : Activity() {
             val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
             val boost = data.remove("soundBoost") as? String ?: "-"
             val page = data.toString(2)
-            val report = "ISP TV 2.6\nsound boost: $boost\n" +
+            val report = "ISP TV 2.7\nsound boost: $boost\n" +
                 "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"
@@ -1360,6 +1376,7 @@ class MainActivity : Activity() {
         add("☰") { openChannelList() }
         add("CH ▲") { changeChannel(1) }
         add("CH ▼") { changeChannel(-1) }
+        add("⟳") { refreshPlayer() }
         add("⌂") {
             closePlayer()
             showHome()
@@ -1446,6 +1463,12 @@ class MainActivity : Activity() {
             return true
         }
 
+        // Right refreshes. In the website fallback it keeps moving through the page, unless loading failed.
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && customView == null && (channelsAvailable() || loadFailed)) {
+            if (event.action == KeyEvent.ACTION_UP) refreshPlayer()
+            return true
+        }
+
         // Without a channel list the website keeps normal remote navigation.
         if (channelsAvailable()) {
             val direction = when (event.keyCode) {
@@ -1462,7 +1485,7 @@ class MainActivity : Activity() {
                 return true
             }
             if (isOk && customView == null) {
-                if (event.action == KeyEvent.ACTION_UP) showStatus("চ্যানেল লিস্ট: ◀ বাম বাটন", 2000)
+                if (event.action == KeyEvent.ACTION_UP) showStatus("◀ চ্যানেল লিস্ট   •   ▶ রিফ্রেশ", 2500)
                 return true
             }
         }

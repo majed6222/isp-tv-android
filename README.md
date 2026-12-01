@@ -10,6 +10,7 @@ Android TV and phone app for watching Jatrapala Live TV and a local ISP TV porta
 |---|---|---|
 | Next / previous channel | CH+ / CH- or Up / Down | Swipe up / down |
 | Channel list | Left | Tap, then the list button |
+| Refresh Jatrapala or Local ISP TV | Right | Tap, then ⟳ |
 | Category in the list | Left / Right | Arrow buttons |
 | Add or remove a favourite | Hold OK | Long press |
 | Close the list / go Home | Back | Back |
