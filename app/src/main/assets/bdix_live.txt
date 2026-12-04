@@ -1,0 +1,153 @@
+# Candidate BDIX live TV servers, from public community lists (see the isp-nuvio project, addon/bdix-list.txt).
+# The app asks each address once and keeps only those that answer on the current network and look like live TV.
+# One per line: address <TAB> name. Lines starting with # are ignored.
+http://10.16.100.244/livetv.php	
+http://10.6.6.2/	Sarker Net Live TV
+http://100.100.100.2/	ICC FTP / BDIX Live TV
+http://103.107.160.37/FTP/TVSeries	Saltsync Limited
+http://103.135.134.226/	Alivenet Bogura FTP
+http://103.49.168.107	Exord Online (E-Box Live)
+http://103.56.6.6	Nms Technologies Limited (Jhakkas.Live)
+http://103.56.6.6/Data	Nms Technologies Limited (Jhakkas.Live)
+http://172.127.27.102/	Alive Network
+http://aklivetv.com	
+http://aktube.live	Aknetworks
+http://alphamediazone.com/moviedom/	Alpha Streaming
+http://bciptv.net	
+http://bdiptv.com	Bdip Tv
+http://bdiptv.net	
+http://bdiptv.stream/	
+http://bdixtv.info	
+http://bdixtv.live/	
+http://bdtv.live	
+http://bossbd.live	Bossbd
+http://c1live.com	
+http://cdn.s-flix.live	Frc Broadband Internet
+http://cinemacity.live	Rainbow Networks
+http://ctgstream.com/	CTG Stream
+http://ctgtv.live	
+http://dflix.live	Dflix
+http://dhakaiptv.com	Dhaka Download
+http://dugdugilive.com	
+http://dugduglive.com	
+http://emby.rangdhanu.live	Rangdhanu Live
+http://fileserver.ebox.live	EBox FTP
+http://fs.ebox.live	EBox FS
+http://fs.moviemela.live:8096	
+http://fs.nbox.live	Novus Network
+http://fs.rangdhanu.live	Rangdhanu Live
+http://fs.rangdhanu.live/FTP1/	
+http://fs.satrong.live	Satrong
+http://fs1.dflix.live	Dot Internet
+http://fs1.mebd.net	Nms Technologies Limited (Jhakkas.Live)
+http://fs2.ebox.live	
+http://ftp.timepassbd.live	Timepass FTP
+http://fz.moviemela.live:8096	
+http://hdtv.rangdhanu.live	
+http://iboxbd.live	
+http://ihub.live	iHub Movie
+http://iptv.itcnbd.com	
+http://iptv.ksnetworkbd.com	
+http://iptv.mcnbd.com	
+http://jhakkas.live	Nms Technologies Limited (Jhakkas.Live)
+http://jhakkas.live/Data	Nms Technologies Limited (Jhakkas.Live)
+http://justmovie.live	
+http://khulnatv.live	
+http://live.bdlan.net	
+http://live.ctgoz.com	
+http://live.moviebazar.net	
+http://livetv.mirpur.online	
+http://mathanosto.top/tv/	
+http://megaflix.tv	Sunlit Network
+http://movie.moviedom.live	Race Online Limited (Moviedom & Moviehaat)
+http://movie.moviedom.live/Data	Race Online Limited (Moviedom & Moviehaat)
+http://moviedom.live	Race Online Limited (Moviedom & Moviehaat)
+http://mtv.sports.bdfun.club	
+http://nagordola.live	
+http://nbox.live	Novus Network
+http://netcode.live/netcodemedia	Netcode
+http://nms-bd.com	Nms Technologies Limited (Jhakkas.Live)
+http://ok4tv.net	
+http://otv.ftpbd.net	
+http://play.11plus.live/	11Plus Play
+http://play.ebox.live	Exord Online (E-Box Live)
+http://play.nbox.live	Novus Network
+http://play.s-flix.live	Frc Broadband Internet
+http://plus.tv.rangdhanu.live	
+http://plusbox.tv	
+http://projapoti.live	
+http://roarmediazone.com/live-tv.html	
+http://s-flix.live	Frc Broadband Internet
+http://sg-cdn.ihub.live:8787/download/games	Inspire Broadband (Ihub)
+http://streaming.xiddigital.com	
+http://sunlit.tv	Sunlit Network
+http://timepassbd.live/	TimePassBD
+http://tokis.xyz	Chittagong Multi Channel Limited
+http://tv.aliflailabd.com	
+http://tv.alphamediazone.com/	
+http://tv.amrbd.com	
+http://tv.anosbd.com	
+http://tv.ayanmedia.net	
+http://tv.basnetbd.com/	
+http://tv.ctgoz.com	
+http://tv.dflix.live	
+http://tv.dfn.net	
+http://tv.dfnbd.net	
+http://tv.ebox.live	
+http://tv.flashnetbd.net	
+http://tv.fn-bd.com	
+http://tv.hitechisp.com/live-tv.html	
+http://tv.iboxbd.online	
+http://tv.ihub.live/	
+http://tv.khulnaflix.net	
+http://tv.linktech.net.bd	
+http://tv.medialink24.net	
+http://tv.megaplexbd.com/	
+http://tv.mtbsl.com	
+http://tv.mymoviebazar.net	
+http://tv.nagordola.live	
+http://tv.neobd.net	
+http://tv.powernetbd.com	
+http://tv.rangdhanu.live	
+http://tv.ranghanu.live/	
+http://tv.roarzone.info/	
+http://tv.satrong.live	
+http://tv.sparklinkbd.com	
+http://tv.tajpata.com/	
+http://tv.tetrasoftbd.com	
+http://tv.thunderbd.com	
+http://tv.unifiedcore.net/	
+http://tv2.ebox.live	
+http://tvbd.live/	
+http://uturnbd.live	
+http://watchliveall.com/	
+http://www.amaze-tv.com	
+http://www.bioscopelive.com	
+http://www.ctgstream.com	E-Village Internet
+http://www.ctgtv.live/	
+http://www.dailyvision.tv	
+http://www.duggilive.com/	
+http://www.ebox.live/	EBox
+http://www.exordonline.com	Exord Online (E-Box Live)
+http://www.ihub.live	
+http://www.moviemela.live	Future.Net (Moviemela)
+http://www.netvizmedia.net	
+http://www.plusbox.tv	
+http://www.timepassbd.live	Skyview Online Limited (Timepassbd)
+http://www.tufan.live	Tuhin Enterprise
+https://bdflixlive.com	Bdflix Live
+https://bioscopelive.com/	Bioscope Live
+https://bonsaihd.live	Bonsaihd
+https://gazitv.xyz	
+https://iptv.jadoodigital.com	
+https://iptv.ksnetworkbd.com	
+https://iptv.race.net.bd	
+https://moon2tv.webs.com	Moon Cable Tv
+https://realstation.live	Realstation Broadband
+https://srnetworks.webs.com/ftp-live-tv	Sr Networks
+https://tv.nbox.live	
+https://tv.rangdhanu.live	
+https://www.citynet.live	Citynet Internet
+https://www.cmclbd.com	Chittagong Multi Channel Limited
+https://www.mojaloss.stream	Moja Loss
+https://www.rangdhanu.live	Rangdhanu Live

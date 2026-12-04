@@ -32,6 +32,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -120,6 +121,15 @@ class MainActivity : Activity() {
     private var brightnessAtTouch = 100
     private val leaveBrightnessMode = Runnable { brightnessMode = false }
     private val remoteLog = ArrayDeque<String>()
+
+    // BDIX live TV servers found on the current network, shown below the three main cards.
+    private val bdixListAddress =
+        "https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/bdix_live.txt"
+    private var liveTitle: TextView? = null
+    private var liveRow: LinearLayout? = null
+    private var scanRun = 0
+    private var scannedAt = 0L
+    private var scannedKey = ""
 
     // Home header.
     private var englishDateView: TextView? = null
@@ -637,14 +647,15 @@ class MainActivity : Activity() {
         var focusTarget: View? = null
         for (item in Source.values()) {
             val card = sourceCard(item, item.key == last)
-            row.addView(card, LinearLayout.LayoutParams(0, dp(if (compact) 170 else 220), 1f).apply {
+            row.addView(card, LinearLayout.LayoutParams(0, dp(if (compact) 128 else 180), 1f).apply {
                 setMargins(dp(10), 0, dp(10), 0)
             })
             if (focusTarget == null || item.key == last) focusTarget = card
         }
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        home.addView(buildLiveSection(compact))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.8",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.9",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -654,6 +665,162 @@ class MainActivity : Activity() {
         homeHandler.removeCallbacks(homeTick)
         // Posted so that webView is already cleared when it runs.
         homeHandler.post(homeTick)
+        startLiveScan(false)
+    }
+
+    // ---------------------------------------------------------------- BDIX live TV servers
+
+    private fun buildLiveSection(compact: Boolean): View {
+        val section = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val title = label("", 12f, Color.parseColor("#D9B56B"), true).apply {
+            gravity = Gravity.START
+            setPadding(dp(10), dp(6), 0, dp(2))
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        val scroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
+            addView(row)
+        }
+        section.addView(title)
+        section.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(if (compact) 62 else 84)))
+        liveTitle = title
+        liveRow = row
+        return section
+    }
+
+    private fun liveCard(title: String, subtitle: String, key: String, action: () -> Unit): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(6), dp(16), dp(6))
+            isFocusable = true
+            isClickable = true
+            tag = key
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused),
+                    gradient("#2A5A8F", "#1D3557", Color.parseColor("#F2D18B"), 3))
+                addState(intArrayOf(), gradient("#12304F", "#0D1524", Color.parseColor("#26354A"), 1))
+            }
+            setOnClickListener { action() }
+            setOnFocusChangeListener { view, focused ->
+                val scale = if (focused) 1.05f else 1f
+                view.animate().scaleX(scale).scaleY(scale).setDuration(150).start()
+            }
+        }
+        card.addView(label(title, 15f, Color.WHITE, true).apply {
+            gravity = Gravity.START
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        card.addView(label(subtitle, 12f, Color.parseColor("#C3D0E0")).apply { gravity = Gravity.START })
+        return card
+    }
+
+    private fun showFound(servers: List<LiveScanner.Server>, status: String, canScan: Boolean) {
+        val row = liveRow ?: return
+        liveTitle?.text = "BDIX LIVE TV   •   $status"
+        val focusedKey = row.findFocus()?.tag as? String
+        row.removeAllViews()
+        fun add(card: View) = row.addView(card, LinearLayout.LayoutParams(dp(210), LinearLayout.LayoutParams.MATCH_PARENT)
+            .apply { setMargins(dp(6), 0, dp(6), 0) })
+        for (server in servers) {
+            add(liveCard(server.name, if (server.channels > 0) "${server.channels} চ্যানেল" else "পেজ খুলুন", server.url) {
+                startActivity(Intent(this, LiveServerActivity::class.java)
+                    .putExtra("url", server.url).putExtra("name", server.name))
+            })
+        }
+        if (canScan) add(liveCard("⟳  আবার স্ক্যান", "নেটওয়ার্কে সার্ভার খুঁজুন", "rescan") { startLiveScan(true) })
+        if (focusedKey != null) {
+            for (i in 0 until row.childCount) {
+                if (row.getChildAt(i).tag == focusedKey) row.getChildAt(i).requestFocus()
+            }
+        }
+    }
+
+    private fun foundSummary(count: Int) =
+        if (count > 0) "এই নেটওয়ার্কে $count টি লাইভ সার্ভার" else "এই নেটওয়ার্কে কোনো লাইভ সার্ভার পাওয়া যায়নি"
+
+    private fun foundKey(key: String) = "bdix_found_${key.hashCode()}"
+
+    private fun loadFound(key: String): List<LiveScanner.Server> = try {
+        val array = JSONArray(prefs.getString(foundKey(key), "[]"))
+        (0 until array.length()).map { i ->
+            val item = array.getJSONObject(i)
+            LiveScanner.Server(item.getString("name"), item.getString("url"), item.optInt("channels"))
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun saveFound(key: String, servers: List<LiveScanner.Server>) {
+        val array = JSONArray()
+        for (server in servers) {
+            array.put(JSONObject().put("name", server.name).put("url", server.url).put("channels", server.channels))
+        }
+        prefs.edit().putString(foundKey(key), array.toString()).apply()
+    }
+
+    /**
+     * Looks for BDIX live TV servers on the current Wi-Fi or LAN network. The result of an earlier
+     * scan of the same network shows at once. A new scan runs when the network is a different one,
+     * or the last scan is older than 15 minutes, or when asked for.
+     */
+    private fun startLiveScan(force: Boolean) {
+        val key = LiveScanner.networkKey()
+        if (key.isEmpty()) {
+            scanRun++
+            showFound(emptyList(), "Wi-Fi বা LAN-এ যুক্ত হলে স্ক্যান হবে", false)
+            return
+        }
+        val cached = loadFound(key)
+        val fresh = !force && key == scannedKey && SystemClock.elapsedRealtime() - scannedAt < 15 * 60_000L
+        if (fresh) {
+            showFound(cached, foundSummary(cached.size), true)
+            return
+        }
+        val run = ++scanRun
+        showFound(cached, "স্ক্যান হচ্ছে…", true)
+        thread {
+            val saved = LiveScanner.parseCandidates(prefs.getString("bdix_list", null))
+            val candidates = saved.ifEmpty {
+                LiveScanner.parseCandidates(assets.open("bdix_live.txt").bufferedReader().use { it.readText() })
+            }
+            val found = ArrayList<LiveScanner.Server>()
+            fun snapshot() = synchronized(found) { found.sortedBy { it.name.lowercase() } }
+            LiveScanner.scan(candidates, { run != scanRun || isFinishing || isDestroyed },
+                { done, total ->
+                    if (done % 10 == 0 && done < total) {
+                        homeHandler.post { if (run == scanRun) showFound(snapshot(), "স্ক্যান হচ্ছে… $done/$total", true) }
+                    }
+                },
+                { server ->
+                    synchronized(found) { found.add(server) }
+                    homeHandler.post { if (run == scanRun) showFound(snapshot(), "স্ক্যান হচ্ছে…", true) }
+                })
+            if (run == scanRun) {
+                val result = snapshot()
+                saveFound(key, result)
+                homeHandler.post {
+                    if (run == scanRun) {
+                        scannedKey = key
+                        scannedAt = SystemClock.elapsedRealtime()
+                        showFound(result, foundSummary(result.size), true)
+                    }
+                }
+            }
+            // The newest candidate list from GitHub is used from the next scan on.
+            val newList = LiveScanner.download(bdixListAddress)
+            if (LiveScanner.parseCandidates(newList).size >= 20) prefs.edit().putString("bdix_list", newList).apply()
+        }
     }
 
     private fun updateDates() {
@@ -761,6 +928,8 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- Player
 
     private fun openSource(item: Source) {
+        // A scan of the network stops when a channel is opened.
+        scanRun++
         if (item == Source.YOUTUBE) {
             prefs.edit().putString("last_source", item.key).apply()
             startActivity(Intent(this, YouTubeActivity::class.java))
@@ -1172,7 +1341,7 @@ class MainActivity : Activity() {
             val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
             val boost = data.remove("soundBoost") as? String ?: "-"
             val page = data.toString(2)
-            val report = "ISP TV 2.8\nsound boost: $boost\n" +
+            val report = "ISP TV 2.9\nsound boost: $boost\n" +
                 "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"

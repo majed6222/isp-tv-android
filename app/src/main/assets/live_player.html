@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  video { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: contain; background: #000; }
+</style>
+</head>
+<body>
+<video id="v" autoplay playsinline></video>
+<script>
+  var v = document.getElementById('v');
+  var state = 'loading';
+  v.addEventListener('playing', function () { state = 'playing'; });
+  v.addEventListener('waiting', function () { if (state !== 'error') state = 'buffering'; });
+  v.addEventListener('stalled', function () { if (state === 'playing') state = 'buffering'; });
+  v.addEventListener('pause', function () { if (state === 'playing') state = 'paused'; });
+  v.addEventListener('error', function () { state = 'error'; });
+  v.addEventListener('ended', function () { state = 'error'; });
+
+  window.playStream = function (url) {
+    state = 'loading';
+    v.src = url;
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {});
+  };
+  window.liveToggle = function () {
+    if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } else { v.pause(); }
+  };
+  // 'playing' only counts while the picture really moves.
+  var last = -1, still = 0;
+  setInterval(function () {
+    if (state === 'playing' || state === 'buffering') {
+      if (v.currentTime === last) { still++; if (still >= 3) state = 'buffering'; }
+      else { still = 0; if (state === 'buffering') state = 'playing'; }
+    }
+    last = v.currentTime;
+  }, 1000);
+  window.liveStatus = function () { return state; };
+
+  playStream(__FIRST__);
+</script>
+</body>
+</html>

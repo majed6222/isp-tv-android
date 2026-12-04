@@ -1,0 +1,299 @@
+package com.isptv.launcher
+
+import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import org.json.JSONObject
+import kotlin.concurrent.thread
+
+/**
+ * A BDIX live TV server found on this network. Its channels play one by one in a video page, or,
+ * when the server gives no channel list the app can read, the server's own page is shown.
+ */
+class LiveServerActivity : Activity() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("isp_tv", Context.MODE_PRIVATE) }
+
+    private lateinit var address: String
+    private lateinit var serverName: String
+    private var channels = listOf<LiveScanner.Channel>()
+    private var index = 0
+    private var pageMode = false
+    private var selectedAt = 0L
+    private var noticeUntil = 0L
+
+    private var web: WebView? = null
+    private lateinit var list: ListView
+    private lateinit var message: TextView
+
+    private val watch = object : Runnable {
+        override fun run() {
+            handler.postDelayed(this, 2000)
+            if (pageMode || channels.isEmpty()) return
+            web?.evaluateJavascript("window.liveStatus ? liveStatus() : 'loading'") { showState(it.orEmpty().trim('"')) }
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        address = intent.getStringExtra("url").orEmpty()
+        serverName = intent.getStringExtra("name").orEmpty()
+        if (!address.startsWith("http://") && !address.startsWith("https://")) {
+            finish()
+            return
+        }
+        build()
+        notice("$serverName: চ্যানেল খোঁজা হচ্ছে…", 60_000)
+        thread {
+            val found = LiveScanner.channelsOf(address)
+            handler.post {
+                if (isFinishing || isDestroyed) return@post
+                if (found.isEmpty()) openPage() else start(found)
+            }
+        }
+    }
+
+    private fun build() {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.BLACK)
+        }
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
+            val buttons = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+            }
+            fun add(text: String, action: () -> Unit) {
+                buttons.addView(TextView(this).apply {
+                    this.text = text
+                    textSize = 18f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    setOnClickListener { action() }
+                }, LinearLayout.LayoutParams(dp(48), dp(56)))
+            }
+            add("☰") { if (list.visibility == View.VISIBLE) hideList() else showList() }
+            add("▲") { step(1) }
+            add("▼") { step(-1) }
+            add("⌂") { finish() }
+            row.addView(buttons, LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT))
+        }
+        list = ListView(this).apply {
+            setBackgroundColor(Color.parseColor("#0E1A2E"))
+            visibility = View.GONE
+            setOnItemClickListener { _, _, position, _ ->
+                play(position)
+                hideList()
+            }
+        }
+        row.addView(list, LinearLayout.LayoutParams(dp(260), LinearLayout.LayoutParams.MATCH_PARENT))
+
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val player = WebView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            settings.allowFileAccess = false
+        }
+        player.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                finish()
+                return true
+            }
+        }
+        right.addView(player, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        message = TextView(this).apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#0E1A2E"))
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            visibility = View.GONE
+        }
+        right.addView(message, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        row.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        web = player
+        setContentView(row)
+    }
+
+    // The server has no channel list that the app can read: its own page is shown.
+    private fun openPage() {
+        pageMode = true
+        notice("চ্যানেল তালিকা পড়া যায়নি, সার্ভারের নিজের পেজ খোলা হয়েছে   •   Back = বের হন", 6000)
+        web?.settings?.useWideViewPort = true
+        web?.settings?.loadWithOverviewMode = true
+        web?.loadUrl(address)
+        web?.requestFocus()
+    }
+
+    private fun start(found: List<LiveScanner.Channel>) {
+        channels = found
+        val last = prefs.getString(lastKey(), null)
+        index = channels.indexOfFirst { it.name == last }.coerceAtLeast(0)
+        fillList()
+        val html = assets.open("live_player.html").bufferedReader().use { it.readText() }
+        // The first stream is written into the page, because a page that has not loaded cannot be called.
+        web?.loadDataWithBaseURL("http://isp-tv.local/", html.replace("__FIRST__", JSONObject.quote(channels[index].url)),
+            "text/html", "utf-8", null)
+        selectedAt = SystemClock.uptimeMillis()
+        announce()
+        handler.postDelayed(watch, 2000)
+    }
+
+    private fun lastKey() = "bdix_last_${address.hashCode()}"
+
+    private fun fillList() {
+        val rows = channels.map { "${it.name}\n${it.group}" }
+        list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, rows) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = super.getView(position, convertView, parent) as TextView
+                view.textSize = 15f
+                view.setTextColor(Color.parseColor(if (position == index) "#F2D18B" else "#FFFFFF"))
+                return view
+            }
+        }
+    }
+
+    private fun showList() {
+        if (channels.isEmpty()) return
+        fillList()
+        list.visibility = View.VISIBLE
+        list.requestFocus()
+        list.setSelection(index)
+    }
+
+    private fun hideList() {
+        list.visibility = View.GONE
+        web?.requestFocus()
+    }
+
+    private fun step(direction: Int) {
+        if (channels.isEmpty()) return
+        play((index + direction + channels.size) % channels.size)
+    }
+
+    private fun play(position: Int) {
+        val channel = channels.getOrNull(position) ?: return
+        index = position
+        selectedAt = SystemClock.uptimeMillis()
+        prefs.edit().putString(lastKey(), channel.name).apply()
+        web?.evaluateJavascript("window.playStream && playStream(${JSONObject.quote(channel.url)})", null)
+        announce()
+    }
+
+    private fun announce() {
+        notice("${index + 1}/${channels.size}  ${channels[index].name}   •   ◀ চ্যানেল লিস্ট", 3000)
+    }
+
+    private fun notice(text: String, millis: Long) {
+        noticeUntil = SystemClock.uptimeMillis() + millis
+        message.text = text
+        message.visibility = View.VISIBLE
+    }
+
+    private fun showState(status: String) {
+        val waited = SystemClock.uptimeMillis() - selectedAt
+        val text = when {
+            status == "error" -> "এই চ্যানেলটি এই অ্যাপে চলছে না। ▲▼ = অন্য চ্যানেল"
+            status == "loading" && waited > 15_000 -> "চ্যানেল লোড হচ্ছে না। ▲▼ = অন্য চ্যানেল"
+            status == "buffering" && waited > 20_000 -> "বাফার হচ্ছে… সার্ভার ধীর হতে পারে"
+            else -> null
+        }
+        if (text != null) {
+            message.text = text
+            message.visibility = View.VISIBLE
+        } else if (SystemClock.uptimeMillis() > noticeUntil) {
+            message.visibility = View.GONE
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        val released = event.action == KeyEvent.ACTION_UP
+        val listOpen = list.visibility == View.VISIBLE
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (released) {
+                if (listOpen) hideList()
+                else if (pageMode && web?.canGoBack() == true) web?.goBack()
+                else finish()
+            }
+            return true
+        }
+        // The server's own page keeps normal remote navigation.
+        if (pageMode) return super.dispatchKeyEvent(event)
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MENU -> {
+                if (released) {
+                    if (listOpen) hideList()
+                    else if (event.keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) showList()
+                }
+                return true
+            }
+        }
+        if (listOpen) return super.dispatchKeyEvent(event)
+        return when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> {
+                if (pressed) step(1)
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                if (pressed) step(-1)
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if (released) web?.evaluateJavascript("window.liveToggle && liveToggle()", null)
+                true
+            }
+            else -> super.dispatchKeyEvent(event)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        @Suppress("DEPRECATION")
+        if (hasFocus) {
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+        }
+    }
+
+    // Leaving the app closes this screen, so that the app comes back on Home.
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) finish()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        web?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.destroy()
+        }
+        web = null
+        super.onDestroy()
+    }
+}

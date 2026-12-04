@@ -22,6 +22,15 @@ On a TV the brightness control dims the picture inside the app; it cannot make t
 
 The Home screen shows the date, the Bengali date and season, and current weather from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0, free for non-commercial use). The app does not ask for location permission. In automatic mode, ipwho.is estimates the place from the internet connection; selecting the weather box lets you pick a district instead, and then ipwho.is is not used.
 
+## BDIX live TV servers
+
+Below the three main cards, Home lists BDIX live TV servers that answer on the Wi-Fi or LAN network the device is on, so each network shows its own servers. The app asks a fixed list of public candidate addresses ([`app/src/main/assets/bdix_live.txt`](app/src/main/assets/bdix_live.txt), taken from the public lists in the isp-nuvio project), once each, and keeps those whose answer looks like a live TV list (an `.m3u` playlist or an `/api/channels` list). It does not scan address ranges or other ports and never logs in anywhere. Local ISP TV, Jatrapala and YouTube Live stay on Home on every network.
+
+- The scan runs when Home opens on a new network, when the last scan is older than 15 minutes, or with the "আবার স্ক্যান" card. An earlier result of the same network shows at once.
+- Servers with a readable channel list open in a channel list and a video page (Up / Down or CH+ / CH- change channel, Left opens the list). Other servers open their own page.
+- Streams the Android WebView cannot play (for example raw `.ts` streams) show "এই চ্যানেলটি এই অ্যাপে চলছে না".
+- The candidate list is also read from GitHub, so addresses can be added without a new APK.
+
 ## YouTube Live
 
 The third source plays channels in YouTube's official embedded player. The list is read from [`app/src/main/assets/youtube.json`](app/src/main/assets/youtube.json) on the `main` branch, so a changed live link only needs an edit to that file, not a new APK. Each entry has a `group`, a `name` and a YouTube `url`.
