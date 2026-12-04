@@ -11,8 +11,8 @@ android {
         applicationId = "com.isptv.launcher"
         minSdk = 23
         targetSdk = 35
-        versionCode = 20
-        versionName = "2.10"
+        versionCode = 21
+        versionName = "2.11"
     }
 
     signingConfigs {
@@ -47,4 +47,10 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+dependencies {
+    // The phone's or TV's own video player, for BDIX live servers.
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
 }

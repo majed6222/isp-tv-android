@@ -8,7 +8,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.net.Uri
 import android.view.Gravity
+import android.view.SurfaceView
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -18,9 +20,14 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
@@ -42,6 +49,11 @@ class LiveServerActivity : Activity() {
     private var noticeUntil = 0L
 
     private var web: WebView? = null
+    private var exo: ExoPlayer? = null
+    private var nativeOn = false
+    private var webLoaded = false
+    private var playedOnce = false
+    private var surface: SurfaceView? = null
     private lateinit var list: ListView
     private lateinit var message: TextView
 
@@ -49,6 +61,10 @@ class LiveServerActivity : Activity() {
         override fun run() {
             handler.postDelayed(this, 2000)
             if (pageMode || channels.isEmpty()) return
+            if (nativeOn) {
+                showState(nativeStatus())
+                return
+            }
             web?.evaluateJavascript("window.liveStatus ? liveStatus() : 'loading'") { showState(it.orEmpty().trim('"')) }
         }
     }
@@ -125,7 +141,12 @@ class LiveServerActivity : Activity() {
                 return true
             }
         }
-        right.addView(player, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val frame = FrameLayout(this)
+        val sv = SurfaceView(this)
+        frame.addView(sv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        frame.addView(player, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        surface = sv
+        right.addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         message = TextView(this).apply {
             textSize = 15f
             setTextColor(Color.WHITE)
@@ -155,11 +176,8 @@ class LiveServerActivity : Activity() {
         val last = prefs.getString(lastKey(), null)
         index = channels.indexOfFirst { it.name == last }.coerceAtLeast(0)
         fillList()
-        val html = assets.open("live_player.html").bufferedReader().use { it.readText() }
-        // The first stream is written into the page, because a page that has not loaded cannot be called.
-        web?.loadDataWithBaseURL("http://isp-tv.local/", html.replace("__FIRST__", JSONObject.quote(channels[index].url)),
-            "text/html", "utf-8", null)
-        selectedAt = SystemClock.uptimeMillis()
+        startNativePlayer()
+        playUrl(channels[index].url)
         announce()
         handler.postDelayed(watch, 2000)
     }
@@ -201,8 +219,78 @@ class LiveServerActivity : Activity() {
         index = position
         selectedAt = SystemClock.uptimeMillis()
         prefs.edit().putString(lastKey(), channel.name).apply()
-        web?.evaluateJavascript("window.playStream && playStream(${JSONObject.quote(channel.url)})", null)
+        playUrl(channel.url)
         announce()
+    }
+
+    // The phone's or TV's own player (ExoPlayer) plays first. If it cannot play a channel, the video page tries it.
+    private fun startNativePlayer() {
+        try {
+            val player = ExoPlayer.Builder(this).build()
+            surface?.let { player.setVideoSurfaceView(it) }
+            player.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_READY) playedOnce = true
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    val url = channels.getOrNull(index)?.url ?: return
+                    handler.post { if (!isFinishing && !isDestroyed) playInPage(url) }
+                }
+            })
+            exo = player
+        } catch (e: Exception) {
+            exo = null
+        }
+    }
+
+    private fun playUrl(url: String) {
+        selectedAt = SystemClock.uptimeMillis()
+        playedOnce = false
+        val player = exo
+        if (player == null) {
+            playInPage(url)
+            return
+        }
+        pausePage()
+        nativeOn = true
+        web?.visibility = View.GONE
+        surface?.visibility = View.VISIBLE
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun playInPage(url: String) {
+        nativeOn = false
+        exo?.stop()
+        surface?.visibility = View.GONE
+        web?.visibility = View.VISIBLE
+        selectedAt = SystemClock.uptimeMillis()
+        if (webLoaded) {
+            web?.evaluateJavascript("window.playStream && playStream(${JSONObject.quote(url)})", null)
+        } else {
+            webLoaded = true
+            val html = assets.open("live_player.html").bufferedReader().use { it.readText() }
+            // The first stream is written into the page, because a page that has not loaded cannot be called.
+            web?.loadDataWithBaseURL("http://isp-tv.local/", html.replace("__FIRST__", JSONObject.quote(url)),
+                "text/html", "utf-8", null)
+        }
+    }
+
+    private fun pausePage() {
+        if (webLoaded) {
+            web?.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})()", null)
+        }
+    }
+
+    private fun nativeStatus(): String {
+        val player = exo ?: return "loading"
+        return when (player.playbackState) {
+            Player.STATE_READY -> if (player.playWhenReady) "playing" else "paused"
+            Player.STATE_BUFFERING -> if (playedOnce) "buffering" else "loading"
+            else -> "loading"
+        }
     }
 
     private fun announce() {
@@ -265,7 +353,11 @@ class LiveServerActivity : Activity() {
                 true
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                if (released) web?.evaluateJavascript("window.liveToggle && liveToggle()", null)
+                if (released) {
+                    val player = exo
+                    if (nativeOn && player != null) player.playWhenReady = !player.playWhenReady
+                    else web?.evaluateJavascript("window.liveToggle && liveToggle()", null)
+                }
                 true
             }
             else -> super.dispatchKeyEvent(event)
@@ -289,6 +381,8 @@ class LiveServerActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        exo?.release()
+        exo = null
         web?.let {
             (it.parent as? ViewGroup)?.removeView(it)
             it.destroy()
