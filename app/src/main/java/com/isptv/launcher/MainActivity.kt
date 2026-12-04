@@ -656,7 +656,7 @@ class MainActivity : Activity() {
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         home.addView(buildLiveSection(compact))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.12",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.13",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -966,13 +966,6 @@ class MainActivity : Activity() {
         if (item == Source.YOUTUBE) {
             prefs.edit().putString("last_source", item.key).apply()
             startActivity(Intent(this, YouTubeActivity::class.java))
-            return
-        }
-        if (item == Source.LOCAL) {
-            // Local ISP TV plays in the native player. If its channel list cannot be read, its own page opens.
-            prefs.edit().putString("last_source", item.key).apply()
-            startActivity(Intent(this, LiveServerActivity::class.java)
-                .putExtra("url", "http://172.17.50.112/").putExtra("name", "Local ISP TV"))
             return
         }
         closePlayer()
@@ -1381,7 +1374,7 @@ class MainActivity : Activity() {
             val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
             val boost = data.remove("soundBoost") as? String ?: "-"
             val page = data.toString(2)
-            val report = "ISP TV 2.12\nsound boost: $boost\n" +
+            val report = "ISP TV 2.13\nsound boost: $boost\n" +
                 "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"
