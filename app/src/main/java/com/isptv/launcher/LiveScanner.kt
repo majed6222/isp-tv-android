@@ -98,6 +98,39 @@ object LiveScanner {
         }
     }
 
+    /** The addresses of this device on Wi-Fi or LAN, for example "192.168.0.23". */
+    fun localAddresses(): List<String> {
+        try {
+            val out = ArrayList<String>()
+            for (item in NetworkInterface.getNetworkInterfaces()?.toList() ?: emptyList()) {
+                val name = item.name.lowercase()
+                if (!item.isUp || item.isLoopback) continue
+                if (!(name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("en"))) continue
+                for (address in item.inetAddresses.toList()) {
+                    if (address is Inet4Address && !address.isLoopbackAddress) out.add(address.hostAddress ?: continue)
+                }
+            }
+            return out
+        } catch (e: Exception) {
+            return emptyList()
+        }
+    }
+
+    /** The public address and the name of the internet provider, from ipwho.is. Null without internet. */
+    fun publicInfo(): Pair<String, String>? {
+        val reply = fetch("https://ipwho.is/?fields=success,ip,connection", 4000, 4000, 20_000) ?: return null
+        return try {
+            val json = JSONObject(reply.text)
+            if (!json.optBoolean("success")) return null
+            val connection = json.optJSONObject("connection")
+            val name = connection?.optString("isp")?.takeIf { it.isNotBlank() }
+                ?: connection?.optString("org").orEmpty()
+            Pair(json.optString("ip"), name)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun fetch(address: String, connectMs: Int, readMs: Int, maxBytes: Int): Reply? {
         return try {
             val connection = URL(address).openConnection() as HttpURLConnection
@@ -174,8 +207,8 @@ object LiveScanner {
         val reply = fetch(candidate.url, 2500, 3000, 100_000) ?: return null
         if (reply.status != 200) return null
         val text = reply.text
-        if (!(text.trimStart().startsWith("#EXTM3U") || liveHint.containsMatchIn(text))) return null
-        val count = channelsOf(candidate.url).size
+        if (!(text.trimStart().startsWith("#EXTM3U") || liveHint.containsMatchIn(text) || text.contains(".m3u8"))) return null
+        val count = channelsOf(candidate.url).size  // 0 = a page without a readable live TV list
         val name = candidate.name.ifBlank { hostOf(candidate.url) }
         return Server(name, candidate.url, count)
     }
@@ -188,7 +221,43 @@ object LiveScanner {
             if (list.isNotEmpty()) return list
         }
         val page = fetch(address, 3000, 6000, 3_000_000)?.takeIf { it.status == 200 } ?: return emptyList()
-        return if (page.text.trimStart().startsWith("#EXTM3U")) parseM3u(page.text, base) else emptyList()
+        if (page.text.trimStart().startsWith("#EXTM3U")) return parseM3u(page.text, base)
+        // A page that carries its channel list inside its own text or script files.
+        val inPage = parseLinks(page.text, base)
+        if (inPage.isNotEmpty()) return inPage
+        val host = hostOf(address)
+        val scripts = Regex("<script[^>]+src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+            .findAll(page.text).mapNotNull { absolute(it.groupValues[1], base) }
+            .filter { hostOf(it) == host }.distinct().take(3).toList()
+        for (script in scripts) {
+            val reply = fetch(script, 3000, 5000, 1_500_000)?.takeIf { it.status == 200 } ?: continue
+            val found = parseLinks(reply.text, base)
+            if (found.isNotEmpty()) return found
+        }
+        return emptyList()
+    }
+
+    private val streamPattern = Regex(
+        """(?:https?:)?//[^\s"'<>()\\]+?\.m3u8[^\s"'<>()\\]*|[A-Za-z0-9_./-]+\.m3u8[^\s"'<>()\\]*""")
+    private val namePattern = Regex("""(?:name|title|channel)["']?\s*[:=]\s*["']([^"'<>]{2,60})["']""", RegexOption.IGNORE_CASE)
+
+    /** Finds .m3u8 stream addresses written in a page, with a channel name from the text around each. */
+    fun parseLinks(text: String, base: String): List<Channel> {
+        val clean = text.replace("\\/", "/")
+        val out = ArrayList<Channel>()
+        val seen = HashSet<String>()
+        for (match in streamPattern.findAll(clean)) {
+            val url = absolute(match.value, base) ?: continue
+            if (!seen.add(url)) continue
+            val before = clean.substring(maxOf(0, match.range.first - 200), match.range.first)
+            val after = clean.substring(match.range.last + 1, minOf(clean.length, match.range.last + 201))
+            val name = namePattern.findAll(before).lastOrNull()?.groupValues?.get(1)
+                ?: namePattern.find(after)?.groupValues?.get(1)
+                ?: "Channel ${out.size + 1}"
+            out.add(Channel("Live TV", name.trim(), url))
+            if (out.size >= 3000) break
+        }
+        return out
     }
 
     // Only http and https addresses are accepted, so that a list cannot make the player open anything else.
