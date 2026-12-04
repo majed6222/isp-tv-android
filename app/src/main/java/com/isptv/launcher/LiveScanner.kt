@@ -131,14 +131,14 @@ object LiveScanner {
         }
     }
 
-    private fun fetch(address: String, connectMs: Int, readMs: Int, maxBytes: Int): Reply? {
+    private fun fetch(address: String, connectMs: Int, readMs: Int, maxBytes: Int, agent: String = AGENT): Reply? {
         return try {
             val connection = URL(address).openConnection() as HttpURLConnection
             try {
                 connection.connectTimeout = connectMs
                 connection.readTimeout = readMs
                 connection.instanceFollowRedirects = true
-                connection.setRequestProperty("User-Agent", AGENT)
+                connection.setRequestProperty("User-Agent", agent)
                 val status = connection.responseCode
                 val text = if (status in 200..299) {
                     connection.inputStream.use { input ->
@@ -261,6 +261,33 @@ object LiveScanner {
     }
 
     // Only http and https addresses are accepted, so that a list cannot make the player open anything else.
+    /** Channel pages listed on a Jatrapala-style list page: (page address, channel name). */
+    fun jatraChannels(listUrl: String, agent: String): List<Channel> {
+        val page = fetch(listUrl, 4000, 8000, 3_000_000, agent)?.takeIf { it.status == 200 } ?: return emptyList()
+        val pattern = Regex("""product-title[^>]*>\s*<a[^>]+href=["']([^"']+)["'][^>]*>([^<]+)</a>""", RegexOption.IGNORE_CASE)
+        val host = hostOf(listUrl)
+        val out = ArrayList<Channel>()
+        val seen = HashSet<String>()
+        for (match in pattern.findAll(page.text)) {
+            val url = absolute(match.groupValues[1], listUrl) ?: continue
+            val path = try { URL(url).path } catch (e: Exception) { continue }
+            // Only channel pages directly inside /live-tv/, not category pages.
+            if (hostOf(url) != host || !Regex("^/live-tv/[^/]+\\.html$").matches(path)) continue
+            if (!seen.add(url)) continue
+            val name = match.groupValues[2].trim()
+            if (name.isNotEmpty()) out.add(Channel("Live TV", name, url))
+        }
+        return out
+    }
+
+    /** The stream address that a channel page gives to its player (the page issues it to every visitor). */
+    fun jatraSource(pageUrl: String, agent: String): String? {
+        val page = fetch(pageUrl, 4000, 8000, 3_000_000, agent)?.takeIf { it.status == 200 } ?: return null
+        val raw = Regex(""""source"\s*:\s*"([^"]+)"""").find(page.text)?.groupValues?.get(1) ?: return null
+        val url = raw.replace("\\/", "/")
+        return if ((url.startsWith("http://") || url.startsWith("https://")) && url.contains(".m3u8")) url else null
+    }
+
     private fun absolute(value: String, base: String): String? = try {
         val full = URL(URL(base), value.trim()).toString()
         if (full.startsWith("http://") || full.startsWith("https://")) full else null

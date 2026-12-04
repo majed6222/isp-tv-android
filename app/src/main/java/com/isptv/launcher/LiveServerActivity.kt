@@ -25,6 +25,8 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.media3.common.MediaItem
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -53,6 +55,9 @@ class LiveServerActivity : Activity() {
     private var nativeOn = false
     private var webLoaded = false
     private var playedOnce = false
+    private var jatra = false
+    private var pageShown = false
+    private var resolveId = 0
     private var surface: SurfaceView? = null
     private lateinit var list: ListView
     private lateinit var message: TextView
@@ -60,7 +65,7 @@ class LiveServerActivity : Activity() {
     private val watch = object : Runnable {
         override fun run() {
             handler.postDelayed(this, 2000)
-            if (pageMode || channels.isEmpty()) return
+            if (pageMode || pageShown || channels.isEmpty()) return
             if (nativeOn) {
                 showState(nativeStatus())
                 return
@@ -76,6 +81,7 @@ class LiveServerActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         address = intent.getStringExtra("url").orEmpty()
         serverName = intent.getStringExtra("name").orEmpty()
+        jatra = intent.getBooleanExtra("jatra", false)
         if (!address.startsWith("http://") && !address.startsWith("https://")) {
             finish()
             return
@@ -83,10 +89,20 @@ class LiveServerActivity : Activity() {
         build()
         notice("$serverName: চ্যানেল খোঁজা হচ্ছে…", 60_000)
         thread {
-            val found = LiveScanner.channelsOf(address)
+            val found = if (jatra) LiveScanner.jatraChannels(address, browserAgent()) else LiveScanner.channelsOf(address)
             handler.post {
                 if (isFinishing || isDestroyed) return@post
-                if (found.isEmpty()) openPage() else start(found)
+                if (found.isEmpty()) {
+                    if (jatra) {
+                        // The caller opens the website's own player instead.
+                        setResult(RESULT_FIRST_USER)
+                        finish()
+                    } else {
+                        openPage()
+                    }
+                } else {
+                    start(found)
+                }
             }
         }
     }
@@ -226,7 +242,11 @@ class LiveServerActivity : Activity() {
     // The phone's or TV's own player (ExoPlayer) plays first. If it cannot play a channel, the video page tries it.
     private fun startNativePlayer() {
         try {
-            val player = ExoPlayer.Builder(this).build()
+            val http = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setUserAgent(browserAgent())
+            if (jatra) http.setDefaultRequestProperties(mapOf("Referer" to "http://jatrapala.com/"))
+            val player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
             surface?.let { player.setVideoSurfaceView(it) }
             player.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
@@ -235,7 +255,10 @@ class LiveServerActivity : Activity() {
 
                 override fun onPlayerError(error: PlaybackException) {
                     val url = channels.getOrNull(index)?.url ?: return
-                    handler.post { if (!isFinishing && !isDestroyed) playInPage(url) }
+                    handler.post {
+                        if (isFinishing || isDestroyed) return@post
+                        if (jatra) showPage(url) else playInPage(url)
+                    }
                 }
             })
             exo = player
@@ -244,7 +267,42 @@ class LiveServerActivity : Activity() {
         }
     }
 
+    private fun browserAgent(): String = WebSettings.getDefaultUserAgent(this)
+
+    // A Jatrapala channel is a page: the stream address is read from it, then played.
     private fun playUrl(url: String) {
+        if (!jatra) {
+            playStream(url)
+            return
+        }
+        val id = ++resolveId
+        selectedAt = SystemClock.uptimeMillis()
+        playedOnce = false
+        pausePage()
+        exo?.stop()
+        thread {
+            val source = LiveScanner.jatraSource(url, browserAgent())
+            handler.post {
+                if (id != resolveId || isFinishing || isDestroyed) return@post
+                if (source == null) showPage(url) else playStream(source)
+            }
+        }
+    }
+
+    // The channel's own page, when its stream cannot be played here.
+    private fun showPage(url: String) {
+        nativeOn = false
+        pageShown = true
+        webLoaded = false
+        exo?.stop()
+        surface?.visibility = View.GONE
+        web?.visibility = View.VISIBLE
+        notice("এই চ্যানেল ওয়েবসাইটের নিজের প্লেয়ারে চলছে", 4000)
+        web?.loadUrl(url)
+    }
+
+    private fun playStream(url: String) {
+        pageShown = false
         selectedAt = SystemClock.uptimeMillis()
         playedOnce = false
         val player = exo
@@ -263,6 +321,7 @@ class LiveServerActivity : Activity() {
 
     private fun playInPage(url: String) {
         nativeOn = false
+        pageShown = false
         exo?.stop()
         surface?.visibility = View.GONE
         web?.visibility = View.VISIBLE
