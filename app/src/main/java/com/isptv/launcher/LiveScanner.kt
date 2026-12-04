@@ -75,25 +75,27 @@ object LiveScanner {
      * Names the current Wi-Fi or LAN network by the address blocks of this device, such as "192.168.1".
      * Empty without Wi-Fi or LAN (mobile data cannot reach BDIX servers). Needs no permission.
      */
-    fun networkKey(): String = try {
-        val blocks = sortedSetOf<String>()
-        val interfaces = NetworkInterface.getNetworkInterfaces()?.toList() ?: emptyList()
-        // Some devices hide their interfaces; then every network counts as the same one and scans stay possible.
-        if (interfaces.isEmpty()) return "unknown"
-        for (item in interfaces) {
-            val name = item.name.lowercase()
-            if (!item.isUp || item.isLoopback) continue
-            if (!(name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("en"))) continue
-            for (address in item.inetAddresses.toList()) {
-                if (address is Inet4Address && !address.isLoopbackAddress) {
-                    val b = address.address
-                    blocks.add("${b[0].toInt() and 255}.${b[1].toInt() and 255}.${b[2].toInt() and 255}")
+    fun networkKey(): String {
+        try {
+            val blocks = sortedSetOf<String>()
+            val interfaces = NetworkInterface.getNetworkInterfaces()?.toList() ?: emptyList()
+            // Some devices hide their interfaces; then every network counts as the same one and scans stay possible.
+            if (interfaces.isEmpty()) return "unknown"
+            for (item in interfaces) {
+                val name = item.name.lowercase()
+                if (!item.isUp || item.isLoopback) continue
+                if (!(name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("en"))) continue
+                for (address in item.inetAddresses.toList()) {
+                    if (address is Inet4Address && !address.isLoopbackAddress) {
+                        val b = address.address
+                        blocks.add("${b[0].toInt() and 255}.${b[1].toInt() and 255}.${b[2].toInt() and 255}")
+                    }
                 }
             }
+            return blocks.joinToString(",")
+        } catch (e: Exception) {
+            return ""
         }
-        blocks.joinToString(",")
-    } catch (e: Exception) {
-        ""
     }
 
     private fun fetch(address: String, connectMs: Int, readMs: Int, maxBytes: Int): Reply? {
