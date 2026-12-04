@@ -228,13 +228,15 @@ object LiveScanner {
         val host = hostOf(address)
         val scripts = Regex("<script[^>]+src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
             .findAll(page.text).mapNotNull { absolute(it.groupValues[1], base) }
-            .filter { hostOf(it) == host }.distinct().take(3).toList()
+            .filter { hostOf(it) == host }.distinct().take(5).toList()
+        // The script with the longest channel list is used (one script may only mention a few streams).
+        var best = emptyList<Channel>()
         for (script in scripts) {
             val reply = fetch(script, 3000, 5000, 1_500_000)?.takeIf { it.status == 200 } ?: continue
             val found = parseLinks(reply.text, base)
-            if (found.isNotEmpty()) return found
+            if (found.size > best.size) best = found
         }
-        return emptyList()
+        return best
     }
 
     private val streamPattern = Regex(

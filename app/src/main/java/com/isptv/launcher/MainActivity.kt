@@ -104,6 +104,7 @@ class MainActivity : Activity() {
     private var lastLocalChange = 0L
     private var lastRefresh = 0L
     private var jatraPageUntil = 0L
+    private var localPageUntil = 0L
 
     // Brightness. Touch devices change this app's screen brightness. Without touch (TV) the picture
     // is dimmed with a black layer, because an app usually cannot change a TV's backlight.
@@ -657,7 +658,7 @@ class MainActivity : Activity() {
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         home.addView(buildLiveSection(compact))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.14",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.15",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -964,6 +965,10 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 78 && resultCode == RESULT_FIRST_USER) {
+            localPageUntil = SystemClock.uptimeMillis() + 3_600_000L
+            openSource(Source.LOCAL)
+        }
         if (requestCode == 77 && resultCode == RESULT_FIRST_USER) {
             // The website's own player is used for the next hour.
             jatraPageUntil = SystemClock.uptimeMillis() + 3_600_000L
@@ -977,6 +982,15 @@ class MainActivity : Activity() {
         if (item == Source.YOUTUBE) {
             prefs.edit().putString("last_source", item.key).apply()
             startActivity(Intent(this, YouTubeActivity::class.java))
+            return
+        }
+        if (item == Source.LOCAL && SystemClock.uptimeMillis() > localPageUntil) {
+            // Local ISP TV plays in the native player. If its channel list cannot be read, its own page opens.
+            prefs.edit().putString("last_source", item.key).apply()
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(this, LiveServerActivity::class.java)
+                .putExtra("url", "http://172.17.50.112/").putExtra("name", "Local ISP TV")
+                .putExtra("fallback", true), 78)
             return
         }
         if (item == Source.JATRAPALA && SystemClock.uptimeMillis() > jatraPageUntil) {
@@ -1394,7 +1408,7 @@ class MainActivity : Activity() {
             val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
             val boost = data.remove("soundBoost") as? String ?: "-"
             val page = data.toString(2)
-            val report = "ISP TV 2.14\nsound boost: $boost\n" +
+            val report = "ISP TV 2.15\nsound boost: $boost\n" +
                 "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"

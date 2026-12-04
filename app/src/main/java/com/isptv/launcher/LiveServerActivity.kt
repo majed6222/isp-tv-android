@@ -56,6 +56,7 @@ class LiveServerActivity : Activity() {
     private var webLoaded = false
     private var playedOnce = false
     private var jatra = false
+    private var callerFallback = false
     private var pageShown = false
     private var resolveId = 0
     private var surface: SurfaceView? = null
@@ -82,6 +83,7 @@ class LiveServerActivity : Activity() {
         address = intent.getStringExtra("url").orEmpty()
         serverName = intent.getStringExtra("name").orEmpty()
         jatra = intent.getBooleanExtra("jatra", false)
+        callerFallback = intent.getBooleanExtra("fallback", jatra)
         if (!address.startsWith("http://") && !address.startsWith("https://")) {
             finish()
             return
@@ -93,7 +95,7 @@ class LiveServerActivity : Activity() {
             handler.post {
                 if (isFinishing || isDestroyed) return@post
                 if (found.isEmpty()) {
-                    if (jatra) {
+                    if (callerFallback) {
                         // The caller opens the website's own player instead.
                         setResult(RESULT_FIRST_USER)
                         finish()
