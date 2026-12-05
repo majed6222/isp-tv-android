@@ -22,7 +22,7 @@
   {"group": "কলকাতা নিউজ", "name": "Anandabazar Patrika", "url": "", "channelId": "UCESY9RzEDPsb9lRLMxAirwQ"},
   {"group": "স্পোর্টস", "name": "Sports Central", "url": "https://www.youtube.com/live/oiwAHRHrDo4", "channelId": "UC-fzWbU1zavz77kP1gPPdSg"},
   {"group": "বিনোদন", "name": "Rtv", "url": "https://www.youtube.com/live/5hN3Y1bje-c", "channelId": "UCR0hSGudjeZfnGL3uodU9Sw"},
-  {"group": "বিনোদন", "name": "BTV", "url": "", "channelId": "UClzwimpLoZu9us9MwalLbtA"},
+  {"group": "বিনোদন", "name": "BTV", "url": "https://www.youtube.com/live/HMeicoTrRck", "channelId": "UClzwimpLoZu9us9MwalLbtA"},
   {"group": "বিনোদন", "name": "ARY Digital", "url": "https://www.youtube.com/live/1k5dM9-_DyA", "channelId": "UC4JCksJF76g_MdzPVBJoC3Q"},
   {"group": "English News", "name": "BBC News", "url": "https://www.youtube.com/live/-NabWfv-VdA", "handle": "@BBCNews", "channelId": "UC16niRr50-MSBwiO3YDb3RA"},
   {"group": "English News", "name": "Al Jazeera English", "url": "https://www.youtube.com/live/gCNeDWCI0vo", "handle": "@aljazeeraenglish", "channelId": "UCNye-wNBqNL5ZzHSJj3l8Bg"},
@@ -36,7 +36,7 @@
   {"group": "English News", "name": "CNA", "url": "https://www.youtube.com/live/-PWMxjBgr0k", "handle": "@channelnewsasia", "channelId": "UC83jt4dlz1Gjl58fzQrrKZg"},
   {"group": "English News", "name": "CBS News", "url": "https://www.youtube.com/live/i-CxHWy-Plc", "handle": "@CBSNews", "channelId": "UC8p1vwvWtl6T73JiExfWs1g"},
   {"group": "English News", "name": "ABC News", "url": "https://www.youtube.com/live/KQhNZQ_Uag8", "handle": "@ABCNews", "channelId": "UCBi2mrWuNuyYy4gbM6fU18Q"},
-  {"group": "English News", "name": "NBC News", "url": "", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg"},
+  {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/E48uso20cKU", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg"},
   {"group": "English News", "name": "Euronews", "url": "https://www.youtube.com/live/pykpO5kQJ98", "handle": "@euronews", "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q"},
   {"group": "English News", "name": "Reuters", "url": "", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ"}
 ]
