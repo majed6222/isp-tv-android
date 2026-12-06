@@ -197,7 +197,37 @@ class LiveServerActivity : Activity() {
         startNativePlayer()
         playUrl(channels[index].url)
         announce()
+        if (intent.getBooleanExtra("check", false) && found.size > 1) checkChannels(found)
         handler.postDelayed(watch, 2000)
+    }
+
+    // Public playlists have many dead links: each is asked once, and only the ones that answer stay in the list.
+    private fun checkChannels(all: List<LiveScanner.Channel>) {
+        notice("চ্যানেল যাচাই হচ্ছে…", 8000)
+        thread {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(40)
+            val alive = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+            val tasks = all.map { channel -> pool.submit { if (LiveScanner.alive(channel.url)) alive[channel.url] = true } }
+            for (task in tasks) {
+                try { task.get() } catch (e: Exception) { }
+                if (isFinishing || isDestroyed) break
+            }
+            pool.shutdownNow()
+            val good = all.filter { alive.containsKey(it.url) }
+            handler.post {
+                if (isFinishing || isDestroyed) return@post
+                // If almost nothing answers, this network is probably the problem: the full list stays.
+                if (good.size < 3) {
+                    notice("যাচাইয়ে খুব কম চ্যানেল সাড়া দিয়েছে, পুরো তালিকা রাখা হলো", 5000)
+                    return@post
+                }
+                val current = channels.getOrNull(index)?.url
+                channels = good
+                index = good.indexOfFirst { it.url == current }.coerceAtLeast(0)
+                fillList()
+                notice("${good.size}/${all.size} চ্যানেল সাড়া দিয়েছে, বাকিগুলো বাদ", 5000)
+            }
+        }
     }
 
     private fun lastKey() = "bdix_last_${address.hashCode()}"

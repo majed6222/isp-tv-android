@@ -263,6 +263,13 @@ object LiveScanner {
     }
 
     // Only http and https addresses are accepted, so that a list cannot make the player open anything else.
+    /** True when the stream address answers like a live stream (one plain request, no special headers). */
+    fun alive(url: String): Boolean {
+        val reply = fetch(url, 3000, 4000, 4000) ?: return false
+        if (reply.status != 200) return false
+        return !url.contains(".m3u8", ignoreCase = true) || reply.text.trimStart().startsWith("#EXTM3U")
+    }
+
     /** Channel pages listed on a Jatrapala-style list page: (page address, channel name). */
     fun jatraChannels(listUrl: String, agent: String): List<Channel> {
         val page = fetch(listUrl, 4000, 8000, 3_000_000, agent)?.takeIf { it.status == 200 } ?: return emptyList()
