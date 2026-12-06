@@ -56,6 +56,8 @@ class LiveServerActivity : Activity() {
     private var webLoaded = false
     private var playedOnce = false
     private var jatra = false
+    private var sections = false
+    private var rowChannel = listOf<Int>()
     private var callerFallback = false
     private var pageShown = false
     private var resolveId = 0
@@ -83,6 +85,7 @@ class LiveServerActivity : Activity() {
         address = intent.getStringExtra("url").orEmpty()
         serverName = intent.getStringExtra("name").orEmpty()
         jatra = intent.getBooleanExtra("jatra", false)
+        sections = intent.getBooleanExtra("sections", false)
         callerFallback = intent.getBooleanExtra("fallback", jatra)
         if (!address.startsWith("http://") && !address.startsWith("https://")) {
             finish()
@@ -138,7 +141,9 @@ class LiveServerActivity : Activity() {
             setBackgroundColor(Color.parseColor("#0E1A2E"))
             visibility = View.GONE
             setOnItemClickListener { _, _, position, _ ->
-                play(position)
+                val channel = rowChannel.getOrNull(position) ?: position
+                if (channel < 0) return@setOnItemClickListener
+                play(channel)
                 hideList()
             }
         }
@@ -189,7 +194,8 @@ class LiveServerActivity : Activity() {
         web?.requestFocus()
     }
 
-    private fun start(found: List<LiveScanner.Channel>) {
+    private fun start(original: List<LiveScanner.Channel>) {
+        val found = if (sections) categorize(original) else original
         channels = found
         val last = prefs.getString(lastKey(), null)
         index = channels.indexOfFirst { it.name == last }.coerceAtLeast(0)
@@ -230,15 +236,64 @@ class LiveServerActivity : Activity() {
         }
     }
 
+    // Channels are sorted into Bangla, Hindi, English, then by topic. The playlist's own group and the name decide.
+    private fun categorize(all: List<LiveScanner.Channel>): List<LiveScanner.Channel> {
+        val order = listOf("বাংলা", "হিন্দি", "ইংলিশ", "খেলা", "কিডস", "ধর্মীয়", "মিউজিক", "রেডিও", "অন্যান্য")
+        val bangla = Regex("(?i)\\b(ntv|rtv|somoy|jamuna|channel ?i|ekattor|atn|gazi|t ?sports|btv|bangladesh|maasranga|boishakhi|deepto|independent|dbc|news ?24|desh|bangla|kolkata|jalsha|sangeet|akash|ghanta|ananda|r plus|channel ?9|nagorik|ekushey|asian|mytv|my tv|sa tv|bijoy|banglavision|bangla ?vision|ekhon|mohona|duronto|nexus|tara|zee bangla|colors bangla|sun bangla|jago|kalbela|protidiner|chorki|toffee|bd)\\b")
+        val hindi = Regex("(?i)\\b(hindi|zee tv|star plus|sony|sab|colors|aaj ?tak|india ?tv|republic|ndtv|abp news|news ?18|dd|&tv|bharat|zing|b4u|sahara|tv9|dangal|sun neo|big magic|bollywood|and tv|movies ok|zee cinema|star gold|cartoon network hindi)\\b")
+        val english = Regex("(?i)\\b(bbc|cnn|al jazeera|sky|dw|france ?24|bloomberg|wion|cna|trt|nhk|euronews|cbs|abc|nbc|fox|hbo|discovery|nat ?geo|national geographic|espn|english|cnbc|rt|presstv|press tv|tnt|axn|animal planet|history|travelxp|fashion|food)\\b")
+        fun kind(channel: LiveScanner.Channel): String {
+            val group = channel.group.lowercase().trim()
+            val name = channel.name
+            return when {
+                Regex("[\\u0980-\\u09FF]").containsMatchIn(name) -> "বাংলা"
+                Regex("[\\u0900-\\u097F]").containsMatchIn(name) -> "হিন্দি"
+                group == "bangla" || group == "bangladesh" || group == "indian bangla" -> "বাংলা"
+                group == "hindi" || group == "india" -> "হিন্দি"
+                group == "english" -> "ইংলিশ"
+                bangla.containsMatchIn(name) -> "বাংলা"
+                hindi.containsMatchIn(name) -> "হিন্দি"
+                english.containsMatchIn(name) -> "ইংলিশ"
+                group in listOf("sports", "cricket", "football") -> "খেলা"
+                group == "kids" -> "কিডস"
+                group == "religious" -> "ধর্মীয়"
+                group == "music" -> "মিউজিক"
+                group == "radio" -> "রেডিও"
+                else -> "অন্যান্য"
+            }
+        }
+        return all.map { LiveScanner.Channel(kind(it), it.name, it.url) }
+            .sortedBy { order.indexOf(it.group) }
+    }
+
     private fun lastKey() = "bdix_last_${address.hashCode()}"
 
     private fun fillList() {
-        val rows = channels.map { "${it.name}\n${it.group}" }
+        val rows = ArrayList<String>()
+        val map = ArrayList<Int>()
+        for ((i, channel) in channels.withIndex()) {
+            if (sections && (i == 0 || channels[i - 1].group != channel.group)) {
+                val count = channels.count { it.group == channel.group }
+                rows.add("▌ ${channel.group}  ($count)")
+                map.add(-1)
+            }
+            rows.add(if (sections) channel.name else "${channel.name}\n${channel.group}")
+            map.add(i)
+        }
+        rowChannel = map
         list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, rows) {
+            override fun isEnabled(position: Int) = map[position] >= 0
+
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent) as TextView
-                view.textSize = 15f
-                view.setTextColor(Color.parseColor(if (position == index) "#F2D18B" else "#FFFFFF"))
+                val header = map[position] < 0
+                view.textSize = if (header) 14f else 15f
+                view.setBackgroundColor(Color.parseColor(if (header) "#1D3557" else "#00000000"))
+                view.setTextColor(Color.parseColor(when {
+                    header -> "#D9B56B"
+                    map[position] == index -> "#F2D18B"
+                    else -> "#FFFFFF"
+                }))
                 return view
             }
         }
@@ -249,7 +304,7 @@ class LiveServerActivity : Activity() {
         fillList()
         list.visibility = View.VISIBLE
         list.requestFocus()
-        list.setSelection(index)
+        list.setSelection(rowChannel.indexOf(index).coerceAtLeast(0))
     }
 
     private fun hideList() {
