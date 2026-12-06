@@ -310,7 +310,9 @@ object LiveScanner {
                 pending = true
             } else if (line.isNotEmpty() && !line.startsWith("#") && pending) {
                 val url = absolute(line, base)
-                if (url != null && name.isNotEmpty()) out.add(Channel(group.ifEmpty { "Live TV" }, name, url))
+                // An address with a user-name part ("host@other-host") is a disguised link: skipped.
+                val disguised = url != null && try { URL(url).userInfo != null } catch (e: Exception) { true }
+                if (url != null && !disguised && name.isNotEmpty()) out.add(Channel(group.ifEmpty { "Live TV" }, name, url))
                 pending = false
                 if (out.size >= 3000) break
             }
