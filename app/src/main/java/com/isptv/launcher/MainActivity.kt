@@ -658,7 +658,7 @@ class MainActivity : Activity() {
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         home.addView(buildLiveSection(compact))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.21",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.22",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -757,6 +757,17 @@ class MainActivity : Activity() {
                 .putExtra("url", "https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/FINAL_IPTV_ACTIVE.m3u")
                 .putExtra("name", "Zaman-Topu IPTV").putExtra("check", true).putExtra("smooth", true).putExtra("sections", true)
                 .putExtra("languages", true))
+        })
+        add(liveCard("Rokon IPTV", "পাবলিক তালিকা • বাংলা ও আন্তর্জাতিক", "rokon") {
+            startActivity(Intent(this, LiveServerActivity::class.java)
+                .putExtra("url", "https://raw.githubusercontent.com/time2shine/Rokon-IPTV/main/playlist.m3u")
+                .putExtra("name", "Rokon IPTV").putExtra("check", true).putExtra("smooth", true)
+                .putExtra("sections", true))
+        })
+        add(liveCard("Jolsha (ISP লোকাল)", "AmberIT, Dot, Carnival, Link3 ইত্যাদিতে", "jolsha") {
+            startActivity(Intent(this, LiveServerActivity::class.java)
+                .putExtra("url", "https://raw.githubusercontent.com/SudipMHX/jolsha-tv/main/playlist.m3u")
+                .putExtra("name", "Jolsha").putExtra("check", true).putExtra("groups", true))
         })
         for (server in playable) {
             add(liveCard(server.name, "${server.channels} চ্যানেল", server.url) {
@@ -1420,7 +1431,7 @@ class MainActivity : Activity() {
             val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
             val boost = data.remove("soundBoost") as? String ?: "-"
             val page = data.toString(2)
-            val report = "ISP TV 2.21\nsound boost: $boost\n" +
+            val report = "ISP TV 2.22\nsound boost: $boost\n" +
                 "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"

@@ -214,7 +214,14 @@ class LiveServerActivity : Activity() {
     }
 
     private fun start(original: List<LiveScanner.Channel>) {
-        var found = if (sections) categorize(original) else original
+        var found = when {
+            intent.getBooleanExtra("groups", false) -> {
+                sections = true
+                ownGroups(original)
+            }
+            sections -> categorize(original)
+            else -> original
+        }
         if (sections && intent.getBooleanExtra("languages", false)) {
             // A very large list: only Bangla, Hindi and English channels are kept.
             val wanted = found.filter { it.group in listOf("বাংলা", "হিন্দি", "ইংলিশ") }
@@ -318,6 +325,19 @@ class LiveServerActivity : Activity() {
         }
         return all.map { LiveScanner.Channel(kind(it), it.name, it.url) }
             .sortedBy { order.indexOf(it.group) }
+    }
+
+    // The playlist's own groups are kept. A channel listed twice (once in "ALL CHANNELS") shows once, in its own group.
+    private fun ownGroups(all: List<LiveScanner.Channel>): List<LiveScanner.Channel> {
+        fun generic(group: String) = group.equals("ALL CHANNELS", ignoreCase = true)
+        val byUrl = LinkedHashMap<String, LiveScanner.Channel>()
+        for (channel in all) {
+            val old = byUrl[channel.url]
+            if (old == null || (generic(old.group) && !generic(channel.group))) byUrl[channel.url] = channel
+        }
+        val list = byUrl.values.toList()
+        val order = list.map { it.group }.distinct()
+        return list.sortedBy { order.indexOf(it.group) }
     }
 
     private fun lastKey() = "bdix_last_${address.hashCode()}"
