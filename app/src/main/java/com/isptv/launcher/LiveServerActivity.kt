@@ -57,6 +57,8 @@ class LiveServerActivity : Activity() {
     private var playedOnce = false
     private var jatra = false
     private var sections = false
+    private var filter = ""
+    private val favorites = HashSet<String>()
     private var rowChannel = listOf<Int>()
     private var callerFallback = false
     private var pageShown = false
@@ -86,6 +88,7 @@ class LiveServerActivity : Activity() {
         serverName = intent.getStringExtra("name").orEmpty()
         jatra = intent.getBooleanExtra("jatra", false)
         sections = intent.getBooleanExtra("sections", false)
+        favorites.addAll(prefs.getString("fav_urls", "").orEmpty().split("\n").filter { it.isNotBlank() })
         callerFallback = intent.getBooleanExtra("fallback", jatra)
         if (!address.startsWith("http://") && !address.startsWith("https://")) {
             finish()
@@ -132,6 +135,7 @@ class LiveServerActivity : Activity() {
                 }, LinearLayout.LayoutParams(dp(48), dp(56)))
             }
             add("☰") { if (list.visibility == View.VISIBLE) hideList() else showList() }
+            add("★") { toggleFavorite(index) }
             add("▲") { step(1) }
             add("▼") { step(-1) }
             add("⌂") { finish() }
@@ -141,10 +145,25 @@ class LiveServerActivity : Activity() {
             setBackgroundColor(Color.parseColor("#0E1A2E"))
             visibility = View.GONE
             setOnItemClickListener { _, _, position, _ ->
-                val channel = rowChannel.getOrNull(position) ?: position
-                if (channel < 0) return@setOnItemClickListener
-                play(channel)
-                hideList()
+                val code = rowChannel.getOrNull(position) ?: position
+                when {
+                    code == -3 -> askSearch()
+                    code == -2 -> {
+                        filter = ""
+                        fillList()
+                        setSelection(0)
+                    }
+                    code >= 0 -> {
+                        play(code)
+                        hideList()
+                    }
+                }
+            }
+            // Long press on OK (or a long touch) adds or removes a favorite.
+            setOnItemLongClickListener { _, _, position, _ ->
+                val code = rowChannel.getOrNull(position) ?: -1
+                if (code >= 0) toggleFavorite(code)
+                code >= 0
             }
         }
         row.addView(list, LinearLayout.LayoutParams(dp(260), LinearLayout.LayoutParams.MATCH_PARENT))
@@ -306,32 +325,89 @@ class LiveServerActivity : Activity() {
     private fun fillList() {
         val rows = ArrayList<String>()
         val map = ArrayList<Int>()
-        for ((i, channel) in channels.withIndex()) {
-            if (sections && (i == 0 || channels[i - 1].group != channel.group)) {
-                val count = channels.count { it.group == channel.group }
-                rows.add("▌ ${channel.group}  ($count)")
-                map.add(-1)
+        val query = filter.trim()
+        // -1 = section title, -2 = clear search, -3 = open search, 0 and up = a channel.
+        if (query.isEmpty()) {
+            rows.add("🔍  চ্যানেল খুঁজুন")
+            map.add(-3)
+        } else {
+            rows.add("✕  \"$query\" — সার্চ মুছুন")
+            map.add(-2)
+        }
+        fun label(i: Int) = (if (favorites.contains(channels[i].url)) "★ " else "") + channels[i].name
+        if (query.isNotEmpty()) {
+            for (i in channels.indices) {
+                if (channels[i].name.contains(query, ignoreCase = true)) {
+                    rows.add(label(i))
+                    map.add(i)
+                }
             }
-            rows.add(if (sections) channel.name else "${channel.name}\n${channel.group}")
-            map.add(i)
+        } else {
+            val favs = channels.indices.filter { favorites.contains(channels[it].url) }
+            if (favs.isNotEmpty()) {
+                rows.add("▌ ★ ফেভারিট  (${favs.size})")
+                map.add(-1)
+                for (i in favs) {
+                    rows.add(label(i))
+                    map.add(i)
+                }
+            }
+            for ((i, channel) in channels.withIndex()) {
+                if (sections && (i == 0 || channels[i - 1].group != channel.group)) {
+                    val count = channels.count { it.group == channel.group }
+                    rows.add("▌ ${channel.group}  ($count)")
+                    map.add(-1)
+                }
+                rows.add(if (sections) label(i) else "${label(i)}\n${channel.group}")
+                map.add(i)
+            }
         }
         rowChannel = map
         list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, rows) {
-            override fun isEnabled(position: Int) = map[position] >= 0
+            override fun isEnabled(position: Int) = map[position] >= 0 || map[position] <= -2
 
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent) as TextView
-                val header = map[position] < 0
-                view.textSize = if (header) 14f else 15f
-                view.setBackgroundColor(Color.parseColor(if (header) "#1D3557" else "#00000000"))
+                val code = map[position]
+                view.textSize = if (code == -1) 14f else 15f
+                view.setBackgroundColor(Color.parseColor(if (code == -1) "#1D3557" else "#00000000"))
                 view.setTextColor(Color.parseColor(when {
-                    header -> "#D9B56B"
-                    map[position] == index -> "#F2D18B"
+                    code == -1 -> "#D9B56B"
+                    code <= -2 -> "#9FD3FF"
+                    code == index -> "#F2D18B"
                     else -> "#FFFFFF"
                 }))
                 return view
             }
         }
+    }
+
+    private fun askSearch() {
+        val box = android.widget.EditText(this)
+        box.setSingleLine()
+        box.setText(filter)
+        box.setSelection(box.text.length)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("চ্যানেলের নাম")
+            .setView(box)
+            .setPositiveButton("খুঁজুন") { _, _ ->
+                filter = box.text.toString()
+                fillList()
+                list.setSelection(0)
+            }
+            .setNegativeButton("বাতিল", null)
+            .show()
+    }
+
+    private fun toggleFavorite(position: Int) {
+        val channel = channels.getOrNull(position) ?: return
+        val added = favorites.add(channel.url)
+        if (!added) favorites.remove(channel.url)
+        prefs.edit().putString("fav_urls", favorites.joinToString("\n")).apply()
+        val at = list.selectedItemPosition
+        fillList()
+        if (at >= 0) list.setSelection(at)
+        notice(if (added) "★ ফেভারিটে যোগ হলো: ${channel.name}" else "ফেভারিট থেকে সরানো হলো: ${channel.name}", 3000)
     }
 
     private fun showList() {
