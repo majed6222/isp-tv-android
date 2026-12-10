@@ -214,30 +214,60 @@ class LiveServerActivity : Activity() {
 
     // Public playlists have many dead links: each is asked once, and only the ones that answer stay in the list.
     private fun checkChannels(all: List<LiveScanner.Channel>) {
+        val smoothOnly = intent.getBooleanExtra("smooth", false)
         notice("চ্যানেল যাচাই হচ্ছে…", 8000)
         thread {
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(40)
             val alive = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-            val tasks = all.map { channel -> pool.submit { if (LiveScanner.alive(channel.url)) alive[channel.url] = true } }
-            for (task in tasks) {
-                try { task.get() } catch (e: Exception) { }
-                if (isFinishing || isDestroyed) break
-            }
-            pool.shutdownNow()
-            val good = all.filter { alive.containsKey(it.url) }
+            runChecks(all, 40) { channel -> if (LiveScanner.alive(channel.url)) alive[channel.url] = true }
+            val answering = all.filter { alive.containsKey(it.url) }
             handler.post {
                 if (isFinishing || isDestroyed) return@post
                 // If almost nothing answers, this network is probably the problem: the full list stays.
-                if (good.size < 3) {
+                if (answering.size < 3) {
                     notice("যাচাইয়ে খুব কম চ্যানেল সাড়া দিয়েছে, পুরো তালিকা রাখা হলো", 5000)
                     return@post
                 }
-                val current = channels.getOrNull(index)?.url
-                channels = good
-                index = good.indexOfFirst { it.url == current }.coerceAtLeast(0)
-                fillList()
-                notice("${good.size}/${all.size} চ্যানেল সাড়া দিয়েছে, বাকিগুলো বাদ", 5000)
+                applyList(answering)
+                notice(if (smoothOnly) "${answering.size}/${all.size} চ্যানেল সাড়া দিয়েছে, এবার স্পিড দেখা হচ্ছে…"
+                       else "${answering.size}/${all.size} চ্যানেল সাড়া দিয়েছে, বাকিগুলো বাদ", 6000)
             }
+            if (!smoothOnly || answering.size < 3 || isFinishing || isDestroyed) return@thread
+            // A few at a time, so that the checks do not slow each other down.
+            val fast = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+            runChecks(answering, 6) { channel -> if (LiveScanner.smooth(channel.url)) fast[channel.url] = true }
+            val smooth = answering.filter { fast.containsKey(it.url) }
+            handler.post {
+                if (isFinishing || isDestroyed) return@post
+                if (smooth.size < 3) {
+                    notice("স্পিড যাচাইয়ে খুব কম চ্যানেল পাশ করেছে (লাইন ধীর হতে পারে), সাড়া-দেওয়া তালিকা রাখা হলো", 8000)
+                    return@post
+                }
+                applyList(smooth)
+                notice("${smooth.size} টি চ্যানেল বাফার ছাড়া চলার মতো, বাকিগুলো বাদ", 8000)
+            }
+        }
+    }
+
+    private fun runChecks(items: List<LiveScanner.Channel>, parallel: Int, check: (LiveScanner.Channel) -> Unit) {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(parallel)
+        val tasks = items.map { channel -> pool.submit { try { check(channel) } catch (e: Exception) { } } }
+        for (task in tasks) {
+            try { task.get() } catch (e: Exception) { }
+            if (isFinishing || isDestroyed) break
+        }
+        pool.shutdownNow()
+    }
+
+    // The list shrinks to the given channels. If the one being watched is gone, the first one plays.
+    private fun applyList(good: List<LiveScanner.Channel>) {
+        val current = channels.getOrNull(index)?.url
+        channels = good
+        val at = good.indexOfFirst { it.url == current }
+        index = at.coerceAtLeast(0)
+        fillList()
+        if (at < 0) {
+            playUrl(good[0].url)
+            announce()
         }
     }
 

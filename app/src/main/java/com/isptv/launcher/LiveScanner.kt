@@ -270,6 +270,70 @@ object LiveScanner {
         return !url.contains(".m3u8", ignoreCase = true) || reply.text.trimStart().startsWith("#EXTM3U")
     }
 
+    /**
+     * Speed check of a live stream: one video piece of it is downloaded and timed.
+     * It is smooth when the piece arrives in at most 60% of its own playing time.
+     * Returns false when the stream is not a plain .m3u8 list (nothing to measure) or is too slow.
+     */
+    fun smooth(url: String): Boolean {
+        try {
+            if (!url.contains(".m3u8", ignoreCase = true)) return false
+            var listUrl = url
+            var text = fetch(listUrl, 3000, 5000, 300_000)?.takeIf { it.status == 200 }?.text ?: return false
+            if (text.contains("#EXT-X-STREAM-INF")) {
+                // The lightest picture version is measured: the player moves to a lighter one when the line is slow.
+                var best: String? = null
+                var bestRate = Long.MAX_VALUE
+                val lines = text.lines()
+                for ((i, raw) in lines.withIndex()) {
+                    if (!raw.startsWith("#EXT-X-STREAM-INF")) continue
+                    val rate = Regex("BANDWIDTH=(\\d+)").find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: Long.MAX_VALUE - 1
+                    val next = lines.drop(i + 1).map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: continue
+                    if (rate < bestRate) { bestRate = rate; best = next }
+                }
+                listUrl = absolute(best ?: return false, listUrl) ?: return false
+                text = fetch(listUrl, 3000, 5000, 300_000)?.takeIf { it.status == 200 }?.text ?: return false
+            }
+            // The last complete piece is used: [duration, address].
+            var duration = 0.0
+            var piece: Pair<Double, String>? = null
+            for (raw in text.lines()) {
+                val line = raw.trim()
+                if (line.startsWith("#EXTINF:")) {
+                    duration = line.removePrefix("#EXTINF:").substringBefore(',').toDoubleOrNull() ?: 0.0
+                } else if (line.isNotEmpty() && !line.startsWith("#") && duration > 0) {
+                    piece = duration to line
+                    duration = 0.0
+                }
+            }
+            val (seconds, ref) = piece ?: return false
+            val address = absolute(ref, listUrl) ?: return false
+            val start = System.nanoTime()
+            val connection = URL(address).openConnection() as HttpURLConnection
+            var bytes = 0L
+            try {
+                connection.connectTimeout = 3000
+                connection.readTimeout = 6000
+                connection.setRequestProperty("User-Agent", AGENT)
+                if (connection.responseCode != 200) return false
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(16384)
+                    while (bytes < 8_000_000) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        bytes += count
+                    }
+                }
+            } finally {
+                connection.disconnect()
+            }
+            val took = (System.nanoTime() - start) / 1e9
+            return bytes > 1000 && took <= seconds * 0.6
+        } catch (e: Exception) {
+            return false
+        }
+    }
+
     /** Channel pages listed on a Jatrapala-style list page: (page address, channel name). */
     fun jatraChannels(listUrl: String, agent: String): List<Channel> {
         val page = fetch(listUrl, 4000, 8000, 3_000_000, agent)?.takeIf { it.status == 200 } ?: return emptyList()
