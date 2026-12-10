@@ -12,6 +12,9 @@ import android.net.Uri
 import android.view.Gravity
 import android.view.SurfaceView
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.provider.Settings
+import android.media.audiofx.LoudnessEnhancer
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -57,6 +60,33 @@ class LiveServerActivity : Activity() {
     private var playedOnce = false
     private var jatra = false
     private var sections = false
+    // Brightness: touch devices change this app's window, a TV is dimmed with a black layer.
+    private val hasTouch by lazy {
+        packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+            && !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+    private var dimView: View? = null
+    private var buttonsView: View? = null
+    private var phoneBrightness = -1
+    private var brightnessMode = false
+    private var ignoreOkRelease = false
+    private var brightnessSwipe = false
+    private var touchInZone = false
+    private var touchOnButtons = false
+    private var brightnessAtTouch = 100
+    private var touchStartX = 0f
+    private var touchStartY = 0f
+    private val leaveBrightnessMode = Runnable { brightnessMode = false }
+    private var loudness: LoudnessEnhancer? = null
+    private var refreshedAt = 0L
+    private var stallSince = 0L
+    private var autoRefreshedFor = ""
+    private var number = ""
+    private val jumpToNumber = Runnable {
+        val wanted = number.toIntOrNull()
+        number = ""
+        if (wanted != null && wanted in 1..channels.size) play(wanted - 1) else notice("এই নম্বরে চ্যানেল নেই", 2000)
+    }
     private var filter = ""
     private val favorites = HashSet<String>()
     private var rowChannel = listOf<Int>()
@@ -72,7 +102,18 @@ class LiveServerActivity : Activity() {
             handler.postDelayed(this, 2000)
             if (pageMode || pageShown || channels.isEmpty()) return
             if (nativeOn) {
-                showState(nativeStatus())
+                val state = nativeStatus()
+                showState(state)
+                val now = SystemClock.uptimeMillis()
+                if (state == "playing" || state == "paused") stallSince = 0L else if (stallSince == 0L) stallSince = now
+                val url = channels.getOrNull(index)?.url
+                // Stuck for 20 seconds: the channel is opened again once, with a fresh link.
+                if (stallSince != 0L && now - stallSince > 20_000 && url != null && autoRefreshedFor != url) {
+                    autoRefreshedFor = url
+                    stallSince = 0L
+                    notice("চ্যানেল আটকে ছিল, রিফ্রেশ হচ্ছে…", 3000)
+                    playUrl(url)
+                }
                 return
             }
             web?.evaluateJavascript("window.liveStatus ? liveStatus() : 'loading'") { showState(it.orEmpty().trim('"')) }
@@ -95,6 +136,7 @@ class LiveServerActivity : Activity() {
             return
         }
         build()
+        applyBrightness()
         notice("$serverName: চ্যানেল খোঁজা হচ্ছে…", 60_000)
         thread {
             val found = if (jatra) LiveScanner.jatraChannels(address, browserAgent()) else LiveScanner.channelsOf(address)
@@ -136,10 +178,12 @@ class LiveServerActivity : Activity() {
             }
             add("☰") { if (list.visibility == View.VISIBLE) hideList() else showList() }
             add("★") { toggleFavorite(index) }
+            add("⟳") { refreshChannel() }
             add("▲") { step(1) }
             add("▼") { step(-1) }
             add("⌂") { finish() }
             row.addView(buttons, LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT))
+            buttonsView = buttons
         }
         list = ListView(this).apply {
             setBackgroundColor(Color.parseColor("#0E1A2E"))
@@ -187,6 +231,12 @@ class LiveServerActivity : Activity() {
         val sv = SurfaceView(this)
         frame.addView(sv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         frame.addView(player, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val dim = View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+        }
+        frame.addView(dim, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        dimView = dim
         surface = sv
         right.addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         message = TextView(this).apply {
@@ -467,6 +517,10 @@ class LiveServerActivity : Activity() {
             val player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
             surface?.let { player.setVideoSurfaceView(it) }
             player.addListener(object : Player.Listener {
+                override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                    attachBoost(audioSessionId)
+                }
+
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_READY) playedOnce = true
                 }
@@ -480,6 +534,7 @@ class LiveServerActivity : Activity() {
                 }
             })
             exo = player
+            attachBoost(player.audioSessionId)
         } catch (e: Exception) {
             exo = null
         }
@@ -488,6 +543,127 @@ class LiveServerActivity : Activity() {
     private fun browserAgent(): String = WebSettings.getDefaultUserAgent(this)
 
     // A Jatrapala channel is a page: the stream address is read from it, then played.
+    // Makes quiet streams louder (about 2 times). Not every TV or phone allows it; then the sound stays normal.
+    private fun attachBoost(session: Int) {
+        try {
+            loudness?.release()
+            loudness = null
+            if (session == 0) return
+            val enhancer = LoudnessEnhancer(session)
+            enhancer.setTargetGain(600)
+            enhancer.enabled = true
+            loudness = enhancer
+        } catch (e: Exception) {
+            loudness = null
+        }
+    }
+
+    private fun refreshChannel() {
+        val now = SystemClock.uptimeMillis()
+        if (now - refreshedAt < 3000) return
+        refreshedAt = now
+        val url = channels.getOrNull(index)?.url ?: return
+        autoRefreshedFor = ""
+        notice("রিফ্রেশ হচ্ছে…", 2000)
+        playUrl(url)
+    }
+
+    private fun typeDigit(digit: Int) {
+        number = (number + digit).takeLast(4)
+        notice("চ্যানেল নম্বর: $number", 1600)
+        handler.removeCallbacks(jumpToNumber)
+        handler.postDelayed(jumpToNumber, 1500)
+    }
+
+    // ---------------------------------------------------------------- Brightness
+
+    private val lowestBrightness get() = if (hasTouch) 5 else 20
+
+    private fun brightness(): Int {
+        if (!hasTouch) return prefs.getInt("tv_brightness", 100)
+        if (phoneBrightness >= 0) return phoneBrightness
+        val system = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        return (system * 100 / 255).coerceIn(lowestBrightness, 100)
+    }
+
+    private fun setBrightness(percent: Int) {
+        val value = percent.coerceIn(lowestBrightness, 100)
+        if (hasTouch) phoneBrightness = value else prefs.edit().putInt("tv_brightness", value).apply()
+        applyBrightness()
+    }
+
+    private fun applyBrightness() {
+        if (hasTouch) {
+            dimView?.visibility = View.GONE
+            setScreenBrightness(phoneBrightness)
+        } else {
+            val value = brightness()
+            dimView?.visibility = if (value >= 100) View.GONE else View.VISIBLE
+            dimView?.alpha = (100 - value) / 100f
+        }
+    }
+
+    private fun setScreenBrightness(percent: Int) {
+        val wanted = if (percent < 0) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else percent / 100f
+        val attributes = window.attributes
+        if (attributes.screenBrightness != wanted) {
+            attributes.screenBrightness = wanted
+            window.attributes = attributes
+        }
+    }
+
+    private fun showBrightnessMode() {
+        brightnessMode = true
+        handler.removeCallbacks(leaveBrightnessMode)
+        handler.postDelayed(leaveBrightnessMode, 5000)
+        notice("☀ ব্রাইটনেস ${brightness()}%   •   ▲ ▼ কমান-বাড়ান   •   OK = শেষ", 5000)
+    }
+
+    private fun closeBrightnessMode() {
+        brightnessMode = false
+        handler.removeCallbacks(leaveBrightnessMode)
+        notice("☀ ব্রাইটনেস ${brightness()}%", 1500)
+    }
+
+    private fun isInside(view: View?, x: Float, y: Float): Boolean {
+        if (view == null || view.visibility != View.VISIBLE) return false
+        val at = IntArray(2)
+        view.getLocationOnScreen(at)
+        return x >= at[0] && x <= at[0] + view.width && y >= at[1] && y <= at[1] + view.height
+    }
+
+    // Swipe up = next channel, down = previous. A swipe in the left quarter of the screen changes the brightness.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (!pageMode && channels.isNotEmpty() && list.visibility != View.VISIBLE) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchStartX = event.rawX
+                    touchStartY = event.rawY
+                    touchOnButtons = isInside(buttonsView, event.rawX, event.rawY)
+                    brightnessSwipe = false
+                    touchInZone = !touchOnButtons && event.rawX < window.decorView.width * 0.25f
+                    if (touchInZone) brightnessAtTouch = brightness()
+                }
+                MotionEvent.ACTION_MOVE -> if (touchInZone && event.pointerCount == 1) {
+                    val dx = event.rawX - touchStartX
+                    val dy = event.rawY - touchStartY
+                    if (!brightnessSwipe && Math.abs(dy) > dp(24) && Math.abs(dy) > Math.abs(dx) * 1.5f) brightnessSwipe = true
+                    if (brightnessSwipe) {
+                        val change = (-dy / (window.decorView.height.coerceAtLeast(1) * 0.8f) * 100).toInt()
+                        setBrightness(brightnessAtTouch + change)
+                        notice("☀ ব্রাইটনেস ${brightness()}%", 1500)
+                    }
+                }
+                MotionEvent.ACTION_UP -> if (!touchOnButtons && !touchInZone) {
+                    val dx = event.rawX - touchStartX
+                    val dy = event.rawY - touchStartY
+                    if (Math.abs(dy) > dp(70) && Math.abs(dy) > Math.abs(dx) * 1.5f) step(if (dy < 0) 1 else -1)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     private fun playUrl(url: String) {
         if (!jatra) {
             playStream(url)
@@ -571,7 +747,8 @@ class LiveServerActivity : Activity() {
     }
 
     private fun announce() {
-        notice("${index + 1}/${channels.size}  ${channels[index].name}   •   ◀ চ্যানেল লিস্ট", 3000)
+        autoRefreshedFor = ""
+        notice("${index + 1}/${channels.size}  ${channels[index].name}   •   ◀ লিস্ট   •   ▶ রিফ্রেশ   •   OK ধরুন: ☀", 3500)
     }
 
     private fun notice(text: String, millis: Long) {
@@ -600,6 +777,30 @@ class LiveServerActivity : Activity() {
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         val released = event.action == KeyEvent.ACTION_UP
         val listOpen = list.visibility == View.VISIBLE
+        val okKey = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
+        // The button that opened brightness mode is still held down; its release does nothing.
+        if (okKey && ignoreOkRelease) {
+            if (released) ignoreOkRelease = false
+            return true
+        }
+        if (brightnessMode) {
+            val change = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT -> 10
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT -> -10
+                else -> 0
+            }
+            if (change != 0) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    setBrightness(brightness() + change)
+                    showBrightnessMode()
+                }
+                return true
+            }
+            if (okKey || event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (released) closeBrightnessMode()
+                return true
+            }
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (released) {
                 if (listOpen) hideList()
@@ -615,6 +816,7 @@ class LiveServerActivity : Activity() {
                 if (released) {
                     if (listOpen) hideList()
                     else if (event.keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) showList()
+                    else refreshChannel()
                 }
                 return true
             }
@@ -630,11 +832,18 @@ class LiveServerActivity : Activity() {
                 true
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                if (released) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 1) {
+                    ignoreOkRelease = true
+                    showBrightnessMode()
+                } else if (released) {
                     val player = exo
                     if (nativeOn && player != null) player.playWhenReady = !player.playWhenReady
                     else web?.evaluateJavascript("window.liveToggle && liveToggle()", null)
                 }
+                true
+            }
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {
+                if (pressed) typeDigit(event.keyCode - KeyEvent.KEYCODE_0)
                 true
             }
             else -> super.dispatchKeyEvent(event)
@@ -660,6 +869,9 @@ class LiveServerActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         exo?.release()
         exo = null
+        try { loudness?.release() } catch (e: Exception) { }
+        loudness = null
+        setScreenBrightness(-1)
         web?.let {
             (it.parent as? ViewGroup)?.removeView(it)
             it.destroy()
