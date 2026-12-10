@@ -195,7 +195,12 @@ class LiveServerActivity : Activity() {
     }
 
     private fun start(original: List<LiveScanner.Channel>) {
-        val found = if (sections) categorize(original) else original
+        var found = if (sections) categorize(original) else original
+        if (sections && intent.getBooleanExtra("languages", false)) {
+            // A very large list: only Bangla, Hindi and English channels are kept.
+            val wanted = found.filter { it.group in listOf("বাংলা", "হিন্দি", "ইংলিশ") }
+            if (wanted.isNotEmpty()) found = wanted
+        }
         channels = found
         val last = prefs.getString(lastKey(), null)
         index = channels.indexOfFirst { it.name == last }.coerceAtLeast(0)

@@ -321,7 +321,7 @@ object LiveScanner {
                 val disguised = url != null && try { URL(url).userInfo != null } catch (e: Exception) { true }
                 if (url != null && !disguised && name.isNotEmpty()) out.add(Channel(group.ifEmpty { "Live TV" }, name, url))
                 pending = false
-                if (out.size >= 3000) break
+                if (out.size >= 20000) break
             }
         }
         return out

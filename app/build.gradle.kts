@@ -11,8 +11,8 @@ android {
         applicationId = "com.isptv.launcher"
         minSdk = 23
         targetSdk = 35
-        versionCode = 28
-        versionName = "2.18"
+        versionCode = 29
+        versionName = "2.19"
     }
 
     signingConfigs {
