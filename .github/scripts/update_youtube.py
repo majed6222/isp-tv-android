@@ -33,13 +33,25 @@ def api(method, key, **params):
 def video_details(call, ids):
     found = {}
     for start in range(0, len(ids), 50):
-        data = call('videos', part='snippet,status,liveStreamingDetails', id=','.join(ids[start:start + 50]))
+        data = call('videos', part='snippet,status,liveStreamingDetails,contentDetails', id=','.join(ids[start:start + 50]))
         found.update({item['id']: item for item in data.get('items', [])})
     return found
 
 
+# The country where the app is used. A video that YouTube blocks there shows "video unavailable".
+COUNTRY = os.environ.get('VIEWER_COUNTRY') or 'BD'
+
+
+def blocked_here(item):
+    rule = item.get('contentDetails', {}).get('regionRestriction', {})
+    if COUNTRY in rule.get('blocked', []):
+        return True
+    return 'allowed' in rule and COUNTRY not in rule['allowed']
+
+
 def playable_live(item):
-    return item['snippet'].get('liveBroadcastContent') == 'live' and item.get('status', {}).get('embeddable', False)
+    return (item['snippet'].get('liveBroadcastContent') == 'live'
+            and item.get('status', {}).get('embeddable', False) and not blocked_here(item))
 
 
 def problem(item):
@@ -51,6 +63,8 @@ def problem(item):
         return 'video has not started yet'
     if state != 'live':
         return 'video is not live now'
+    if blocked_here(item):
+        return f'video is live, but YouTube blocks it in {COUNTRY}'
     return 'video is live, but its owner does not allow it to play in other apps'
 
 
