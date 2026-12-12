@@ -82,6 +82,30 @@ def find_channels(entries, call):
     return log
 
 
+def set_link(entry, chosen, log, how):
+    entry['url'] = 'https://www.youtube.com/live/' + chosen['id']
+    snippet = chosen['snippet']
+    log.append(f"{entry['name']}: new link {entry['url']} ({how}) | channel: {snippet.get('channelTitle', '?')}"
+               f" | title: {snippet.get('title', '?')}")
+
+
+def recent_live(call, entry, log):
+    """Looks for a running live stream among a channel's latest videos (1 unit of quota per channel)."""
+    channel = entry.get('channelId', '')
+    if not channel.startswith('UC'):
+        return None
+    try:
+        # A channel's "uploads" list has the same id with UU in place of UC.
+        data = call('playlistItems', part='contentDetails', playlistId='UU' + channel[2:], maxResults=30)
+        ids = [item['contentDetails']['videoId'] for item in data.get('items', [])]
+        candidates = [item for item in video_details(call, ids).values()
+                      if playable_live(item) and item['snippet']['channelId'] == channel] if ids else []
+    except urllib.error.HTTPError as error:
+        log.append(f"{entry['name']}: latest-videos check stopped: HTTP {error.code}")
+        return None
+    return best(candidates, entry.get('match', '')) if candidates else None
+
+
 def update(entries, call, turn):
     """Changes entries in place. Returns messages for the log."""
     log = find_channels(entries, call)
@@ -113,6 +137,18 @@ def update(entries, call, turn):
         else:
             log.append(f"{entry['name']}: video not found and its channel is unknown. Paste a current link once.")
 
+    # First the cheap way, for every ended channel at once: a live stream is also listed among the
+    # channel's latest videos, which costs 1 unit of the daily quota instead of the 100 of a search.
+    still = []
+    for number in ended:
+        entry = entries[number]
+        chosen = recent_live(call, entry, log)
+        if chosen:
+            set_link(entry, chosen, log, 'from latest videos')
+        else:
+            still.append(number)
+    ended = still
+
     # Take turns, so that a channel that stays off air does not use up every search.
     start = (turn * SEARCHES_PER_RUN) % len(ended) if ended else 0
     for number in (ended[start:] + ended[:start])[:SEARCHES_PER_RUN]:
@@ -129,11 +165,7 @@ def update(entries, call, turn):
         if not candidates:
             log.append(f"{entry['name']}: no live stream now, hidden in the app")
             continue
-        chosen = best(candidates, entry.get('match', ''))
-        entry['url'] = 'https://www.youtube.com/live/' + chosen['id']
-        snippet = chosen['snippet']
-        log.append(f"{entry['name']}: new link {entry['url']} | channel: {snippet.get('channelTitle', '?')}"
-                   f" | title: {snippet.get('title', '?')}")
+        set_link(entry, best(candidates, entry.get('match', '')), log, 'from search')
     return log
 
 
