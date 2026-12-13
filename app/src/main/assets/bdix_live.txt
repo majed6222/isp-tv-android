@@ -122,7 +122,6 @@ http://tvbd.live/
 http://uturnbd.live	
 http://watchliveall.com/	
 http://www.amaze-tv.com	
-http://www.bioscopelive.com	
 http://www.ctgstream.com	E-Village Internet
 http://www.ctgtv.live/	
 http://www.dailyvision.tv	
@@ -136,7 +135,6 @@ http://www.plusbox.tv
 http://www.timepassbd.live	Skyview Online Limited (Timepassbd)
 http://www.tufan.live	Tuhin Enterprise
 https://bdflixlive.com	Bdflix Live
-https://bioscopelive.com/	Bioscope Live
 https://bonsaihd.live	Bonsaihd
 https://gazitv.xyz	
 https://iptv.jadoodigital.com	

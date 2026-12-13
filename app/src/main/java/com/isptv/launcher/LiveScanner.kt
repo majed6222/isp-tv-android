@@ -1,8 +1,13 @@
 package com.isptv.launcher
 
+import android.content.Context
+import android.net.ConnectivityManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.URL
@@ -13,9 +18,10 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Finds BDIX live TV servers on the network the device is connected to.
  *
- * A BDIX server only answers inside its own ISP network, so a fixed list of public candidate addresses
- * (assets/bdix_live.txt) is asked once each. Nothing else is scanned: no address ranges, no other ports,
- * no logins. A server is kept when its answer looks like a live TV list.
+ * Two sources of addresses: a fixed list of known BDIX servers (assets/bdix_live.txt), and the local
+ * network itself: the address blocks of this device, its router and its DNS servers (private addresses
+ * only), on the usual web ports. A server is kept when its answer looks like a live TV list.
+ * Paid streaming platforms (Bioscope, Toffee and the like) are left out. No logins are tried.
  */
 object LiveScanner {
     class Candidate(val url: String, val name: String)
@@ -27,7 +33,12 @@ object LiveScanner {
     // Checks the whole scan; an address that does not answer by then is given up.
     private const val SCAN_SECONDS = 40L
 
-    private val liveHint = Regex("channel_logo|/api/channels|LiveTV", RegexOption.IGNORE_CASE)
+    private val liveHint = Regex("channel_logo|/api/channels|LiveTV|live tv|live-tv|iptv|video\\.m3u8|videojs|hls\\.js|\\.m3u[\"'\\s?]", RegexOption.IGNORE_CASE)
+    // Paid or app-only streaming platforms: never shown.
+    private val platform = Regex("bioscope|toffee|binge|chorki|hoichoi|aynaott|ayna\\.tv|tapmad|rtvplus|iscreen|deeptoplay|sonyliv|hotstar|jiocinema|zee5|tsports\\.com", RegexOption.IGNORE_CASE)
+    private val webPorts = listOf(80, 8080, 8000)
+
+    fun isPlatform(text: String) = platform.containsMatchIn(text)
     private val hiddenHosts = setOf("172.17.50.112", "jatrapala.com", "www.jatrapala.com")
 
     private class Reply(val status: Int, val text: String)
@@ -43,7 +54,7 @@ object LiveScanner {
             val address = line.substringBefore('\t').trim()
             val name = if (line.contains('\t')) line.substringAfter('\t').trim() else ""
             val url = normalize(address) ?: continue
-            if (hostOf(url) in hiddenHosts) continue
+            if (hostOf(url) in hiddenHosts || isPlatform(url) || isPlatform(name)) continue
             if (seen.add(url.lowercase())) out.add(Candidate(url, name))
         }
         return out
@@ -114,6 +125,61 @@ object LiveScanner {
         } catch (e: Exception) {
             return emptyList()
         }
+    }
+
+    private fun privateBlock(address: String): String? {
+        val parts = address.split('.').mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4) return null
+        val (a, b) = parts[0] to parts[1]
+        val isPrivate = a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 100 && b in 64..127)
+        return if (isPrivate) "${parts[0]}.${parts[1]}.${parts[2]}" else null
+    }
+
+    /**
+     * Web servers on the local network: every address of the blocks that this device, its router and its
+     * DNS servers are in, plus addresses that the router's DNS gives for usual TV server names.
+     */
+    fun localCandidates(context: Context, cancelled: () -> Boolean): List<Candidate> {
+        val blocks = LinkedHashSet<String>()
+        val hosts = LinkedHashSet<String>()
+        try {
+            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val links = manager.activeNetwork?.let { manager.getLinkProperties(it) }
+            links?.dnsServers?.forEach { dns -> dns.hostAddress?.let { privateBlock(it)?.let(blocks::add); hosts.add(it) } }
+            links?.routes?.forEach { route -> route.gateway?.hostAddress?.let { privateBlock(it)?.let(blocks::add) } }
+        } catch (e: Exception) {
+        }
+        for (address in localAddresses()) privateBlock(address)?.let(blocks::add)
+        // Names that ISPs often give their TV server, asked from the router's DNS.
+        val names = listOf("tv", "livetv", "iptv", "tvserver", "live", "bdixtv", "tv.local", "livetv.local", "iptv.local")
+        val lookups = Executors.newFixedThreadPool(names.size)
+        val asked = names.map { name -> lookups.submit<List<String>> {
+            try { InetAddress.getAllByName(name).mapNotNull { it.hostAddress } } catch (e: Exception) { emptyList() }
+        } }
+        for (task in asked) {
+            val found = try { task.get(3, TimeUnit.SECONDS) } catch (e: Exception) { emptyList() }
+            for (address in found) if (privateBlock(address) != null) { hosts.add(address); privateBlock(address)?.let(blocks::add) }
+        }
+        lookups.shutdownNow()
+        val targets = LinkedHashSet<String>()
+        targets.addAll(hosts)
+        for (block in blocks.take(4)) for (last in 1..254) targets.add("$block.$last")
+        // A quick knock on each web port; only the ones that open are asked for a page later.
+        val open = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val pool = Executors.newFixedThreadPool(96) { runnable -> Thread(runnable).apply { isDaemon = true } }
+        for (host in targets) for (port in webPorts) pool.execute {
+            if (cancelled()) return@execute
+            try {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(host, port), 350)
+                    open.add(if (port == 80) "http://$host/" else "http://$host:$port/")
+                }
+            } catch (e: Exception) {
+            }
+        }
+        pool.shutdown()
+        try { if (!pool.awaitTermination(30, TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
+        return open.filter { hostOf(it) !in hiddenHosts }.map { Candidate(it, "লোকাল সার্ভার ${hostOf(it)}") }
     }
 
     /** The public address and the name of the internet provider, from ipwho.is. Null without internet. */
@@ -208,13 +274,17 @@ object LiveScanner {
         if (reply.status != 200) return null
         val text = reply.text
         if (!(text.trimStart().startsWith("#EXTM3U") || liveHint.containsMatchIn(text) || text.contains(".m3u8"))) return null
+        if (isPlatform(candidate.url) || isPlatform(text.take(20_000))) return null
         val count = channelsOf(candidate.url).size  // 0 = a page without a readable live TV list
         val name = candidate.name.ifBlank { hostOf(candidate.url) }
         return Server(name, candidate.url, count)
     }
 
-    /** Reads a server's channels from its channel API or its .m3u playlist. Empty if it has neither. */
-    fun channelsOf(address: String): List<Channel> {
+    /** Reads a server's channels; streams of paid platforms (Toffee, Bioscope …) are left out. */
+    fun channelsOf(address: String): List<Channel> =
+        rawChannelsOf(address).filter { !isPlatform(it.url) && !isPlatform(it.name) }
+
+    private fun rawChannelsOf(address: String): List<Channel> {
         val base = address.replaceFirst(Regex("[^/]*$"), "")
         fetch(base + "api/channels", 3000, 5000, 3_000_000)?.takeIf { it.status == 200 }?.let { reply ->
             val list = parseApi(reply.text, base)
