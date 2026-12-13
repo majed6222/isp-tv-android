@@ -137,6 +137,12 @@ class LiveServerActivity : Activity() {
         }
         build()
         applyBrightness()
+        if (intent.getBooleanExtra("site", false)) {
+            // A website that is only opened as it is, at its own address, like in a browser.
+            openPage()
+            notice("$serverName ওয়েবসাইট খোলা হয়েছে   •   Back = বের হন", 5000)
+            return
+        }
         notice("$serverName: চ্যানেল খোঁজা হচ্ছে…", 60_000)
         thread {
             val found = if (jatra) LiveScanner.jatraChannels(address, browserAgent()) else LiveScanner.channelsOf(address)
