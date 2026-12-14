@@ -142,7 +142,7 @@ object LiveScanner {
      * Web servers on the local network: every address of the blocks that this device, its router and its
      * DNS servers are in, plus addresses that the router's DNS gives for usual TV server names.
      */
-    fun localCandidates(context: Context, cancelled: () -> Boolean): List<Candidate> {
+    fun localCandidates(context: Context, known: List<Candidate>, cancelled: () -> Boolean): List<Candidate> {
         val blocks = LinkedHashSet<String>()
         val hosts = LinkedHashSet<String>()
         try {
@@ -153,6 +153,10 @@ object LiveScanner {
         } catch (e: Exception) {
         }
         for (address in localAddresses()) privateBlock(address)?.let(blocks::add)
+        // Behind a home router the ISP's own servers are in other blocks: the blocks of servers that are
+        // already known (the Local ISP TV server, private addresses in the list) are searched too.
+        for (host in hiddenHosts) privateBlock(host)?.let(blocks::add)
+        for (candidate in known) privateBlock(hostOf(candidate.url))?.let(blocks::add)
         // Names that ISPs often give their TV server, asked from the router's DNS.
         val names = listOf("tv", "livetv", "iptv", "tvserver", "live", "bdixtv", "tv.local", "livetv.local", "iptv.local")
         val lookups = Executors.newFixedThreadPool(names.size)
@@ -166,7 +170,7 @@ object LiveScanner {
         lookups.shutdownNow()
         val targets = LinkedHashSet<String>()
         targets.addAll(hosts)
-        for (block in blocks.take(4)) for (last in 1..254) targets.add("$block.$last")
+        for (block in blocks.take(8)) for (last in 1..254) targets.add("$block.$last")
         // A quick knock on each web port; only the ones that open are asked for a page later.
         val open = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val pool = Executors.newFixedThreadPool(96) { runnable -> Thread(runnable).apply { isDaemon = true } }
@@ -181,8 +185,8 @@ object LiveScanner {
             }
         }
         pool.shutdown()
-        try { if (!pool.awaitTermination(30, TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
-        localReport = "লোকাল খোঁজ: ব্লক ${blocks.take(4).joinToString(", ") { "$it.x" }.ifEmpty { "পাওয়া যায়নি" }}" +
+        try { if (!pool.awaitTermination(50, TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
+        localReport = "লোকাল খোঁজ: ব্লক ${blocks.take(8).joinToString(", ") { "$it.x" }.ifEmpty { "পাওয়া যায়নি" }}" +
             " • DNS নামে ${hosts.size} ঠিকানা • ${targets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা"
         return open.filter { hostOf(it) !in hiddenHosts }.map { Candidate(it, "লোকাল সার্ভার ${hostOf(it)}") }
     }
