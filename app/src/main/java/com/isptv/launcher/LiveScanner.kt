@@ -41,7 +41,20 @@ object LiveScanner {
     fun isPlatform(text: String) = platform.containsMatchIn(text)
 
     /** What the last local search looked at, shown on the Home screen. */
-    @Volatile var localReport = ""
+    @Volatile private var localSummary = ""
+    @Volatile private var localOpen = emptyList<String>()
+    // What each open local server is, by its address: its page title and whether it looks like live TV.
+    private val localInfo = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The local search in one line, with what each open server turned out to be. */
+    fun localReport(): String {
+        if (localOpen.isEmpty()) return localSummary
+        val shown = localOpen.take(16).joinToString(", ") { url ->
+            val info = if (hostOf(url) in hiddenHosts) "Local ISP TV" else localInfo[url]
+            url.removePrefix("http://").removeSuffix("/") + (if (info.isNullOrBlank()) "" else " ($info)")
+        }
+        return "$localSummary: $shown" + (if (localOpen.size > 16) " …" else "")
+    }
     private val hiddenHosts = setOf("172.17.50.112", "jatrapala.com", "www.jatrapala.com")
 
     private class Reply(val status: Int, val text: String)
@@ -148,7 +161,7 @@ object LiveScanner {
         try {
             val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             val links = manager.activeNetwork?.let { manager.getLinkProperties(it) }
-            links?.dnsServers?.forEach { dns -> dns.hostAddress?.let { privateBlock(it)?.let(blocks::add); hosts.add(it) } }
+            links?.dnsServers?.forEach { dns -> dns.hostAddress?.let { address -> privateBlock(address)?.let { blocks.add(it); hosts.add(address) } } }
             links?.routes?.forEach { route -> route.gateway?.hostAddress?.let { privateBlock(it)?.let(blocks::add) } }
         } catch (e: Exception) {
         }
@@ -186,10 +199,10 @@ object LiveScanner {
         }
         pool.shutdown()
         try { if (!pool.awaitTermination(50, TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
-        localReport = "লোকাল খোঁজ: ব্লক ${blocks.take(8).joinToString(", ") { "$it.x" }.ifEmpty { "পাওয়া যায়নি" }}" +
-            " • DNS নামে ${hosts.size} ঠিকানা • ${targets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা" +
-            (if (open.isEmpty()) "" else ": " + open.sorted().take(12).joinToString(", ") { it.removePrefix("http://").removeSuffix("/") } +
-                (if (open.size > 12) " …" else ""))
+        localInfo.clear()
+        localOpen = open.sortedWith(compareBy({ hostOf(it).split('.').map { p -> p.toIntOrNull() ?: 0 }.fold(0L) { a, n -> a * 256 + n } }, { it }))
+        localSummary = "লোকাল খোঁজ: ব্লক ${blocks.take(8).joinToString(", ") { "$it.x" }.ifEmpty { "পাওয়া যায়নি" }}" +
+            " • ${targets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা"
         return open.filter { hostOf(it) !in hiddenHosts }.map { Candidate(it, "লোকাল সার্ভার ${hostOf(it)}") }
     }
 
@@ -281,12 +294,31 @@ object LiveScanner {
     }
 
     private fun probe(candidate: Candidate): Server? {
-        val reply = fetch(candidate.url, 2500, 3000, 100_000) ?: return null
-        if (reply.status != 200) return null
+        val local = candidate.url in localOpen
+        fun note(text: String) { if (local) localInfo[candidate.url] = text }
+        val reply = fetch(candidate.url, 2500, 3000, 100_000)
+        if (reply == null) { note("সাড়া নেই"); return null }
+        if (reply.status != 200) {
+            note(if (reply.status == 401 || reply.status == 403) "লগইন লাগে" else "HTTP ${reply.status}")
+            return null
+        }
         val text = reply.text
-        if (!(text.trimStart().startsWith("#EXTM3U") || liveHint.containsMatchIn(text) || text.contains(".m3u8"))) return null
-        if (isPlatform(candidate.url) || isPlatform(text.take(20_000))) return null
+        val title = Regex("<title[^>]*>([^<]{1,60})", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
+            ?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
+        val kind = title ?: when {
+            text.trimStart().startsWith("#EXTM3U") -> "M3U তালিকা"
+            text.contains("Index of", ignoreCase = true) -> "ফাইলের তালিকা"
+            text.contains("type=\"password\"", ignoreCase = true) -> "লগইন পেজ"
+            text.isBlank() -> "ফাঁকা পেজ"
+            else -> "শিরোনাম নেই"
+        }
+        if (!(text.trimStart().startsWith("#EXTM3U") || liveHint.containsMatchIn(text) || text.contains(".m3u8"))) {
+            note(kind)
+            return null
+        }
+        if (isPlatform(candidate.url) || isPlatform(text.take(20_000))) { note("$kind • বাদ"); return null }
         val count = channelsOf(candidate.url).size  // 0 = a page without a readable live TV list
+        note(if (count > 0) "$kind • 📺 $count চ্যানেল" else "$kind • 📺?")
         val name = candidate.name.ifBlank { hostOf(candidate.url) }
         return Server(name, candidate.url, count)
     }
