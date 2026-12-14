@@ -187,7 +187,9 @@ object LiveScanner {
         pool.shutdown()
         try { if (!pool.awaitTermination(50, TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
         localReport = "লোকাল খোঁজ: ব্লক ${blocks.take(8).joinToString(", ") { "$it.x" }.ifEmpty { "পাওয়া যায়নি" }}" +
-            " • DNS নামে ${hosts.size} ঠিকানা • ${targets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা"
+            " • DNS নামে ${hosts.size} ঠিকানা • ${targets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা" +
+            (if (open.isEmpty()) "" else ": " + open.sorted().take(12).joinToString(", ") { it.removePrefix("http://").removeSuffix("/") } +
+                (if (open.size > 12) " …" else ""))
         return open.filter { hostOf(it) !in hiddenHosts }.map { Candidate(it, "লোকাল সার্ভার ${hostOf(it)}") }
     }
 
