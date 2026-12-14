@@ -39,6 +39,9 @@ object LiveScanner {
     private val webPorts = listOf(80, 8080, 8000)
 
     fun isPlatform(text: String) = platform.containsMatchIn(text)
+
+    /** What the last local search looked at, shown on the Home screen. */
+    @Volatile var localReport = ""
     private val hiddenHosts = setOf("172.17.50.112", "jatrapala.com", "www.jatrapala.com")
 
     private class Reply(val status: Int, val text: String)
@@ -179,6 +182,8 @@ object LiveScanner {
         }
         pool.shutdown()
         try { if (!pool.awaitTermination(30, TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
+        localReport = "লোকাল খোঁজ: ব্লক ${blocks.take(4).joinToString(", ") { "$it.x" }.ifEmpty { "পাওয়া যায়নি" }}" +
+            " • DNS নামে ${hosts.size} ঠিকানা • ${targets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা"
         return open.filter { hostOf(it) !in hiddenHosts }.map { Candidate(it, "লোকাল সার্ভার ${hostOf(it)}") }
     }
 
