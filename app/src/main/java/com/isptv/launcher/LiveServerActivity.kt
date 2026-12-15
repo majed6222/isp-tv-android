@@ -219,10 +219,10 @@ class LiveServerActivity : Activity() {
             add("▼") { step(-1) }
             if (hasTouch) {
                 // Phone: turn the picture sideways (full screen) or upright, and play in a small window.
+                // The chosen way stays while channels change, until this button is pressed again.
                 add("⛶") {
                     requestedOrientation = if (portrait()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    handler.postDelayed({ if (!isFinishing) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER }, 4000)
                 }
                 if (Build.VERSION.SDK_INT >= 26) add("▣") { enterPip() }
             }
@@ -507,7 +507,7 @@ class LiveServerActivity : Activity() {
                 else -> "অন্যান্য"
             }
         }
-        return all.map { LiveScanner.Channel(kind(it), it.name, it.url) }
+        return all.map { LiveScanner.Channel(kind(it), it.name, it.url, it.logo) }
             .sortedBy { order.indexOf(it.group) }
     }
 
@@ -622,7 +622,7 @@ class LiveServerActivity : Activity() {
         val flags = JSONObject()
         for (name in flagNames) if (intent.getBooleanExtra(name, false)) flags.put(name, true)
         return JSONObject().put("name", channel.name).put("url", channel.url).put("group", channel.group)
-            .put("src", address).put("srcName", serverName).put("flags", flags)
+            .put("logo", channel.logo).put("src", address).put("srcName", serverName).put("flags", flags)
     }
 
     private fun saveEntries(key: String, add: JSONObject?, removeUrl: String?, limit: Int) {

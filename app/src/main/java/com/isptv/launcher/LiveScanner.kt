@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
 object LiveScanner {
     class Candidate(val url: String, val name: String)
     class Server(val name: String, val url: String, val channels: Int)
-    class Channel(val group: String, val name: String, val url: String)
+    class Channel(val group: String, val name: String, val url: String, val logo: String = "")
 
     private const val AGENT = "ISP-TV"
     private const val PARALLEL = 40
@@ -519,18 +519,21 @@ object LiveScanner {
         val out = ArrayList<Channel>()
         var name = ""
         var group = ""
+        var logo = ""
         var pending = false
         for (raw in text.lines()) {
             val line = raw.trim()
             if (line.startsWith("#EXTINF")) {
-                name = line.substringAfterLast(',', "").trim()
+                // Some lists repeat a number after the name, e.g. "T Sports (4) (4) (4)": kept once.
+                name = line.substringAfterLast(',', "").trim().replace(Regex("(\\s*\\(\\d+\\))\\1+"), "$1")
+                logo = Regex("tvg-logo=\"([^\"]*)\"").find(line)?.groupValues?.get(1)?.trim().orEmpty()
                 group = Regex("group-title=\"([^\"]*)\"").find(line)?.groupValues?.get(1)?.trim().orEmpty()
                 pending = true
             } else if (line.isNotEmpty() && !line.startsWith("#") && pending) {
                 val url = absolute(line, base)
                 // An address with a user-name part ("host@other-host") is a disguised link: skipped.
                 val disguised = url != null && try { URL(url).userInfo != null } catch (e: Exception) { true }
-                if (url != null && !disguised && name.isNotEmpty()) out.add(Channel(group.ifEmpty { "Live TV" }, name, url))
+                if (url != null && !disguised && name.isNotEmpty()) out.add(Channel(group.ifEmpty { "Live TV" }, name, url, logo))
                 pending = false
                 if (out.size >= 20000) break
             }
@@ -558,7 +561,7 @@ object LiveScanner {
             if (link == null || name == null) continue
             val url = absolute(link, base) ?: continue
             val group = listOf("category", "group").map { item.optString(it) }.firstOrNull { it.isNotBlank() } ?: "Live TV"
-            out.add(Channel(group.trim(), name.trim(), url))
+            out.add(Channel(group.trim(), name.trim(), url, item.optString("logo")))
         }
         return out
     }

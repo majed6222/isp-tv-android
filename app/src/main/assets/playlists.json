@@ -1,0 +1,13 @@
+[
+ {"key":"mrgify","name":"Mrgify","sub":"পাবলিক তালিকা","url":"https://raw.githubusercontent.com/abusaeeidx/Mrgify-BDIX-IPTV/main/playlist.m3u","flags":{"check":true,"smooth":true,"sections":true}},
+ {"key":"zaman","name":"Zaman-Topu","sub":"বাংলা • হিন্দি • ইংলিশ","url":"https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/FINAL_IPTV_ACTIVE.m3u","flags":{"check":true,"smooth":true,"sections":true,"languages":true}},
+ {"key":"rokon","name":"Rokon IPTV","sub":"পাবলিক তালিকা","url":"https://raw.githubusercontent.com/time2shine/Rokon-IPTV/main/playlist.m3u","flags":{"check":true,"smooth":true,"sections":true}},
+ {"key":"hanif","name":"Hanif BDIX","sub":"বাংলাদেশ • ভারতীয়","url":"https://raw.githubusercontent.com/hanifrgt/Bdix/refs/heads/main/Paid.m3u","flags":{"check":true,"smooth":true,"sections":true}},
+ {"key":"bdix3","name":"Bdix3","sub":"বাংলাদেশ • নিউজ","url":"https://raw.githubusercontent.com/Sopnnonil775/Bdix3/refs/heads/main/Bdix.m3u","flags":{"check":true,"smooth":true,"sections":true,"languages":true}},
+ {"key":"mahade","name":"MAHADE IPTV","sub":"নিউজ • স্পোর্টস","url":"https://raw.githubusercontent.com/mahadehasan100/MAHADE-IPTV/main/Iptv_playlist.m3u","flags":{"check":true,"smooth":true,"sections":true,"languages":true}},
+ {"key":"bf_bd","name":"Live TV বাংলাদেশ","sub":"LiveTVCollector","url":"https://raw.githubusercontent.com/bugsfreeweb/LiveTVCollector/refs/heads/main/LiveTV/Bangladesh/LiveTV.m3u","flags":{"check":true,"smooth":true,"sections":true,"languages":true}},
+ {"key":"bf_in","name":"Live TV ভারত","sub":"ফ্রি-টু-এয়ার","url":"https://raw.githubusercontent.com/bugsfreeweb/LiveTVCollector/main/LiveTV/India/LiveTV.m3u","flags":{"check":true,"smooth":true,"sections":true,"languages":true}},
+ {"key":"shidul","name":"Shidul IPTV","sub":"বাংলাদেশ • কিডস","url":"https://raw.githubusercontent.com/shidul100/Iptv/refs/heads/main/playlist.m3u","flags":{"check":true,"smooth":true,"sections":true}},
+ {"key":"iptvorg_ben","name":"iptv-org বাংলা","sub":"বিশ্বের পাবলিক তালিকা","url":"https://iptv-org.github.io/iptv/languages/ben.m3u","flags":{"check":true,"smooth":true,"sections":true}},
+ {"key":"iptvorg_hin","name":"iptv-org হিন্দি","sub":"বিশ্বের পাবলিক তালিকা","url":"https://iptv-org.github.io/iptv/languages/hin.m3u","flags":{"check":true,"smooth":true,"sections":true}}
+]
