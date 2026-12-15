@@ -682,7 +682,8 @@ class MainActivity : Activity() {
 
         // The last channel watched, played again with OK.
         val hero = heroCard(recent.firstOrNull())
-        main.addView(hero, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, u(122))
+        hero.minimumHeight = u(122)
+        main.addView(hero, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { topMargin = u(12) })
 
         // The three sources.
