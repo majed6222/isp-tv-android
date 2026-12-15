@@ -97,6 +97,10 @@ class LiveServerActivity : Activity() {
         if (wanted != null && wanted in 1..channels.size) play(wanted - 1) else notice("এই নম্বরে চ্যানেল নেই", 2000)
     }
     private var filter = ""
+    // Which channels the list shows: 0 all, 1 favourites, 2 recently watched, 3 sports.
+    private var listMode = 0
+    private val modeNames = listOf("সব", "ফেভারিট", "সম্প্রতি", "খেলা")
+    private val sportWords = Regex("sport|খেলা|cricket|football|soccer|t ?sports|gazi|ten ?\\d|espn|eurosport|bein|ptv sports|a sports|willow", RegexOption.IGNORE_CASE)
     private var previous = -1
     private var shownHeight = 0
     // A channel goes to "recently watched" only once it really plays.
@@ -236,6 +240,11 @@ class LiveServerActivity : Activity() {
                 val code = rowChannel.getOrNull(position) ?: position
                 when {
                     code == -3 -> askSearch()
+                    code == -4 -> {
+                        listMode = (listMode + 1) % modeNames.size
+                        fillList()
+                        setSelection(0)
+                    }
                     code == -2 -> {
                         filter = ""
                         fillList()
@@ -539,7 +548,33 @@ class LiveServerActivity : Activity() {
             map.add(-2)
         }
         fun label(i: Int) = (if (favorites.contains(channels[i].url)) "★ " else "") + channels[i].name
-        if (query.isNotEmpty()) {
+        // -4 = the filter row: OK changes it.
+        if (query.isEmpty()) {
+            rows.add("▸ " + modeNames.withIndex().joinToString("   ") { (n, name) -> if (n == listMode) "[$name]" else name } + "   (OK চাপুন)")
+            map.add(-4)
+        }
+        val chosen: List<Int>? = when (listMode) {
+            1 -> channels.indices.filter { favorites.contains(channels[it].url) }
+            2 -> {
+                val recent = try { org.json.JSONArray(prefs.getString("recent_items", "[]")) } catch (e: Exception) { org.json.JSONArray() }
+                (0 until recent.length()).mapNotNull { n ->
+                    val url = recent.optJSONObject(n)?.optString("url")
+                    channels.indexOfFirst { it.url == url }.takeIf { it >= 0 }
+                }
+            }
+            3 -> channels.indices.filter { sportWords.containsMatchIn(channels[it].name) || sportWords.containsMatchIn(channels[it].group) }
+            else -> null
+        }
+        if (query.isEmpty() && chosen != null) {
+            if (chosen.isEmpty()) {
+                rows.add("এখানে কোনো চ্যানেল নেই")
+                map.add(-1)
+            }
+            for (i in chosen) {
+                rows.add(if (sections) label(i) else "${label(i)}\n${channels[i].group}")
+                map.add(i)
+            }
+        } else if (query.isNotEmpty()) {
             for (i in channels.indices) {
                 if (channels[i].name.contains(query, ignoreCase = true)) {
                     rows.add(label(i))
@@ -577,6 +612,7 @@ class LiveServerActivity : Activity() {
                 view.setBackgroundColor(Color.parseColor(if (code == -1) "#1D3557" else "#00000000"))
                 view.setTextColor(Color.parseColor(when {
                     code == -1 -> "#D9B56B"
+                    code == -4 -> "#F5C249"
                     code <= -2 -> "#9FD3FF"
                     code == index -> "#F2D18B"
                     else -> "#FFFFFF"
@@ -622,7 +658,7 @@ class LiveServerActivity : Activity() {
         val flags = JSONObject()
         for (name in flagNames) if (intent.getBooleanExtra(name, false)) flags.put(name, true)
         return JSONObject().put("name", channel.name).put("url", channel.url).put("group", channel.group)
-            .put("logo", channel.logo).put("src", address).put("srcName", serverName).put("flags", flags)
+            .put("logo", channel.logo).put("res", if (channel.url == channels.getOrNull(index)?.url) shownHeight else 0).put("src", address).put("srcName", serverName).put("flags", flags)
     }
 
     private fun saveEntries(key: String, add: JSONObject?, removeUrl: String?, limit: Int) {
@@ -744,6 +780,8 @@ class LiveServerActivity : Activity() {
                     // The picture size is known once the channel starts: the bar shows it once.
                     if (videoSize.height > 0 && shownHeight == 0) {
                         shownHeight = videoSize.height
+                        // Home shows the picture size of the last channel: saved again now that it is known.
+                        if (recentSaved) handler.post { channels.getOrNull(index)?.let { rememberRecent(it) } }
                         handler.post { if (!isFinishing && !isDestroyed && channels.isNotEmpty()) announce() }
                     }
                 }
@@ -983,7 +1021,7 @@ class LiveServerActivity : Activity() {
     private fun announce() {
         autoRefreshedFor = ""
         val channel = channels[index]
-        val quality = if (shownHeight > 0) "   •   ${shownHeight}p" else ""
+        val quality = "   •   LIVE • HLS" + if (shownHeight > 0) " • ${shownHeight}p" else ""
         val star = if (favorites.contains(channel.url)) "★ " else ""
         val clock = java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(java.util.Date())
         notice("${index + 1}/${channels.size}   $star${channel.name}\n" +

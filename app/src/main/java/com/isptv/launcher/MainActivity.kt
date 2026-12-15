@@ -579,8 +579,8 @@ class MainActivity : Activity() {
     private fun u(value: Int): Int = dp(Math.max(1, Math.round(value * k)))
     private fun sp(value: Float): Float = value * Math.max(k, 0.8f)
 
-    private val navy = Color.parseColor("#0B1220")
-    private val gold = Color.parseColor("#F2C46B")
+    private val navy = Color.parseColor("#0B1221")
+    private val gold = Color.parseColor("#F5C249")
     private val muted = Color.parseColor("#8FA3BF")
     private val soft = Color.parseColor("#B6C4D8")
 
@@ -707,7 +707,7 @@ class MainActivity : Activity() {
             }
         }
         chip.addView(label("ISP TV", sp(11f), gold, true))
-        chip.addView(label("  •  v2.35", sp(10f), soft))
+        chip.addView(label("  •  v2.35.1", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -772,10 +772,12 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 setPadding(u(14), u(5), u(14), u(3))
             }
-            item.addView(label(text, sp(13f), if (selected) gold else soft, selected))
+            val name = label(text, sp(13f), if (selected) gold else soft, selected)
+            item.addView(name)
+            // A fixed width: a stretching line would push the other tabs out of the bar.
             item.addView(View(this).apply {
                 setBackgroundColor(if (selected) gold else Color.TRANSPARENT)
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = u(4) })
+            }, LinearLayout.LayoutParams(name.paint.measureText(text).toInt() + u(4), dp(2)).apply { topMargin = u(4) })
             focusable(item, action, "#00000000", 8, 1f)
             tabRow.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(u(4), 0, u(4), 0) })
@@ -967,7 +969,7 @@ class MainActivity : Activity() {
         if (code != 0) startActivityForResult(intent, code) else startActivity(intent)
     }
 
-    private val logoColors = listOf("#F2C46B", "#9FD3FF", "#F09595", "#5DCAA5", "#AFA9EC", "#FAC775", "#F4C0D1", "#97C459")
+    private val logoColors = listOf("#F5C249", "#9FD3FF", "#F09595", "#5DCAA5", "#AFA9EC", "#FAC775", "#F4C0D1", "#97C459")
 
     private fun initials(name: String): String {
         val words = name.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
@@ -988,7 +990,7 @@ class MainActivity : Activity() {
                 setColor(Color.parseColor("#FFD889")); cornerRadius = u(10).toFloat()
                 setStroke(dp(2), Color.WHITE)
             })
-            addState(intArrayOf(), box("#F2C46B", 10))
+            addState(intArrayOf(), box("#F5C249", 10))
         }
         view.setOnClickListener { action() }
         view.setOnFocusChangeListener { v, focused ->
@@ -1021,7 +1023,15 @@ class MainActivity : Activity() {
         val mark = if (entry != null) channelLogo(entry, name, u(96))
             else icon(R.drawable.ic_device_tv, 80, gold)
         thumb.addView(mark, FrameLayout.LayoutParams(u(96), u(96), Gravity.CENTER))
-        thumb.addView(label("●  LIVE", sp(11f), Color.WHITE, true).apply {
+        val height = entry?.optInt("res") ?: 0
+        val quality = when {
+            height >= 2160 -> "  •  4K"
+            height >= 1080 -> "  •  1080p HD"
+            height >= 720 -> "  •  720p HD"
+            height > 0 -> "  •  ${height}p"
+            else -> ""
+        }
+        thumb.addView(label("●  LIVE$quality", sp(11f), Color.WHITE, true).apply {
             setPadding(u(9), u(3), u(9), u(3))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#CC1F1F2B")); cornerRadius = u(6).toFloat()
@@ -1039,7 +1049,7 @@ class MainActivity : Activity() {
         }, FrameLayout.LayoutParams(u(40), u(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, u(12), u(12)) })
         val start = { if (entry != null) openEntry(entry) else openSource(Source.LOCAL) }
         thumb.setOnClickListener { start() }
-        card.addView(thumb, LinearLayout.LayoutParams(u(320), u(180)))
+        card.addView(thumb, LinearLayout.LayoutParams(u(288), u(162)))
 
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1184,7 +1194,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.35")
+            .setTitle("ISP TV 2.35.1")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1232,7 +1242,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), 0, dp(10), 0)
-            background = if (mine) phoneBox("#1A1E16", "#F2C46B", 12, true) else phoneBox("#16233A", "#26354F", 12)
+            background = if (mine) phoneBox("#1A1E16", "#F5C249", 12, true) else phoneBox("#16233A", "#26354F", 12)
         }
         val res = when {
             mine -> R.drawable.ic_plus
@@ -1294,7 +1304,7 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(14), dp(16), dp(18))
         }
 
-        // Header: name in gold, date and weather under it, clock on the right.
+        // Header: name in gold, date and weather under it, search on the right.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1309,13 +1319,14 @@ class MainActivity : Activity() {
         titles.addView(banglaDate)
         titles.addView(weather)
         header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(TextClock(this).apply {
-            format12Hour = "h:mm a"
-            format24Hour = "HH:mm"
-            textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-        })
+        // The phone's status bar has the clock, so the header has search instead.
+        val search = FrameLayout(this).apply { background = phoneBox("#16233A", "#26354F", 22) }
+        search.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_search)
+            setColorFilter(soft)
+        }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        tappable(search) { searchSaved() }
+        header.addView(search, LinearLayout.LayoutParams(dp(44), dp(44)))
         englishDateView = englishDate
         banglaDateView = banglaDate
         weatherView = weather
@@ -1339,7 +1350,7 @@ class MainActivity : Activity() {
                 Color.parseColor("#23395E"), Color.parseColor("#141F33"), Color.parseColor("#3A2A12"))).apply { cornerRadius = dp(12).toFloat() }
         }
         picture.addView(FrameLayout(this).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#99F2C46B")) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#99F5C249")) }
             addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_player_play); setColorFilter(navy) },
                 FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
         }, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER))
@@ -1360,7 +1371,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(
-                Color.parseColor("#D9A84E"), Color.parseColor("#F2C46B"), Color.parseColor("#C9963E"))).apply { cornerRadius = dp(10).toFloat() }
+                Color.parseColor("#D9A84E"), Color.parseColor("#F5C249"), Color.parseColor("#C9963E"))).apply { cornerRadius = dp(10).toFloat() }
         }
         watch.addView(ImageView(this).apply { setImageResource(R.drawable.ic_player_play); setColorFilter(navy) }, LinearLayout.LayoutParams(dp(18), dp(18)))
         watch.addView(label("  এখনই দেখুন", 15f, navy, true))
@@ -1412,7 +1423,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.35  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.35.1  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -1460,19 +1471,23 @@ class MainActivity : Activity() {
 
     private fun phoneTiles(items: List<JSONObject>): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val lastUrl = entries("recent_items").firstOrNull()?.optString("url")
         for (entry in items.take(12)) {
             val name = entry.optString("name")
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(4), dp(8), dp(4), dp(8))
-                background = phoneBox("#16233A", "#26354F", 12)
+                setPadding(dp(4), dp(6), dp(4), dp(8))
+                background = phoneBox("#16233A", "#26354F", 14)
             }
-            tile.addView(channelLogo(entry, name, dp(40)), LinearLayout.LayoutParams(dp(40), dp(40)))
-            tile.addView(label(name, 11f, Color.WHITE).apply {
+            // The channel watched last carries a LIVE mark.
+            tile.addView(label(if (entry.optString("url") == lastUrl) "● LIVE" else " ", 9f, Color.parseColor("#FF5A5A"), true)
+                .apply { setPadding(0, 0, 0, dp(3)) })
+            tile.addView(channelLogo(entry, name, dp(44)), LinearLayout.LayoutParams(dp(44), dp(44)))
+            tile.addView(label(name, 11.5f, Color.WHITE).apply {
                 maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(6), 0, 0) })
             tappable(tile) { openEntry(entry) }
-            row.addView(tile, LinearLayout.LayoutParams(dp(82), dp(92)).apply { marginEnd = dp(10) })
+            row.addView(tile, LinearLayout.LayoutParams(dp(92), dp(110)).apply { marginEnd = dp(10) })
         }
         return HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -1533,7 +1548,7 @@ class MainActivity : Activity() {
                 key.startsWith("http") -> R.drawable.ic_router
                 else -> R.drawable.ic_list_details
             },
-            22, Color.parseColor(if (plus) "#F2C46B" else "#9FD3FF")))
+            22, Color.parseColor(if (plus) "#F5C249" else "#9FD3FF")))
         tile.addView(label(title, sp(11.5f), Color.WHITE).apply {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, u(5), 0, 0)
