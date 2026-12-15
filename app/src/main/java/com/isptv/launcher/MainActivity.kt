@@ -551,7 +551,7 @@ class MainActivity : Activity() {
         showHome()
     }
 
-    // ---------------------------------------------------------------- Home
+    // ---------------------------------------------------------------- Helpers
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
@@ -569,167 +569,209 @@ class MainActivity : Activity() {
         setStroke(dp(strokeDp), stroke)
     }
 
+    // ---------------------------------------------------------------- Home (layout of ISP-TV-home-v2)
+
+    // Sizes follow the design drawn for a 960 x 540 dp TV screen; smaller screens shrink them.
+    private var k = 1f
+    private fun u(value: Int): Int = dp(Math.max(1, Math.round(value * k)))
+    private fun sp(value: Float): Float = value * Math.max(k, 0.8f)
+
+    private val navy = Color.parseColor("#0B1220")
+    private val gold = Color.parseColor("#F2C46B")
+    private val muted = Color.parseColor("#8FA3BF")
+    private val soft = Color.parseColor("#B6C4D8")
+
+    private fun icon(res: Int, sizeDp: Int, color: Int) = ImageView(this).apply {
+        setImageResource(res)
+        setColorFilter(color)
+        layoutParams = LinearLayout.LayoutParams(u(sizeDp), u(sizeDp))
+    }
+
+    private fun box(color: String, radius: Int) = GradientDrawable().apply {
+        setColor(Color.parseColor(color))
+        cornerRadius = u(radius).toFloat()
+    }
+
+    // A focusable block: a gold border and a slight zoom show where the remote is.
+    private fun focusable(view: View, action: () -> Unit, normal: String = "#13233D", corner: Int = 12, zoom: Float = 1.05f) {
+        view.isFocusable = true
+        view.isClickable = true
+        view.background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
+                setColor(Color.parseColor("#1C2E4D")); cornerRadius = u(corner).toFloat()
+                setStroke(dp(2), gold)
+            })
+            addState(intArrayOf(), box(normal, corner))
+        }
+        view.setOnClickListener { action() }
+        view.setOnFocusChangeListener { v, focused ->
+            val scale = if (focused) zoom else 1f
+            v.animate().scaleX(scale).scaleY(scale).setDuration(150).start()
+        }
+    }
+
     private fun showHome() {
         jatraDeadSince = 0L
         jatraDeadSwitches = 0
         jatraRecoveredUrl = null
         exitImmersiveMode()
-        val compact = resources.configuration.screenHeightDp < 480
-        val side = dp(if (compact) 28 else 48)
-        val home = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(side, dp(if (compact) 10 else 28), side, dp(if (compact) 8 else 20))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#05080F"), Color.parseColor("#0E1A2E"), Color.parseColor("#05080F"))
-            )
-            clipChildren = false
-            clipToPadding = false
-        }
+        val height = resources.configuration.screenHeightDp
+        k = Math.min(1f, Math.max(0.6f, height / 540f))
 
-        // Header: logo, name, clock.
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(ImageView(this).apply { setImageResource(R.drawable.ic_launcher) },
-            LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
-        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(label("ISP TV", 24f, Color.WHITE, true).apply { gravity = Gravity.START })
-        titles.addView(label("LIVE TELEVISION", 11f, Color.parseColor("#D9B56B"), true).apply {
-            gravity = Gravity.START
-            letterSpacing = 0.25f
-        })
-        header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(TextClock(this).apply {
-            format12Hour = "h:mm a"
-            format24Hour = "HH:mm"
-            textSize = 22f
-            setTextColor(Color.WHITE)
-        })
-        val dates = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
-        }
-        val englishDate = label("", if (compact) 12f else 15f, Color.WHITE, true).apply { gravity = Gravity.END }
-        val banglaDate = label("", if (compact) 11f else 13f, Color.parseColor("#D9B56B")).apply { gravity = Gravity.END }
-        dates.addView(englishDate)
-        dates.addView(banglaDate)
-        // Before the clock: dates, then weather. Selecting the weather box changes the place.
-        val weather = label("", if (compact) 11f else 13f, Color.WHITE).apply {
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            isFocusable = true
-            isClickable = true
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused),
-                    rounded(Color.parseColor("#1D3557"), Color.parseColor("#F2D18B"), 2))
-                addState(intArrayOf(), rounded(Color.parseColor("#14FFFFFF"), Color.parseColor("#26354A"), 1))
-            }
-            setOnClickListener { chooseWeatherPlace() }
-        }
-        val clock = header.getChildAt(header.childCount - 1)
-        header.removeView(clock)
-        header.addView(dates, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginEnd = dp(12) })
-        header.addView(weather, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginEnd = dp(14) })
-        header.addView(clock)
-        englishDateView = englishDate
-        banglaDateView = banglaDate
-        weatherView = weather
-        home.addView(header)
-
-        val last = prefs.getString("last_source", null)
-        val recent = entries("recent_items")
-        val favs = entries("fav_items")
-
-        // The last channel watched, played again with OK.
-        val hero = heroCard(recent.firstOrNull(), compact)
-        home.addView(hero, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(if (compact) 92 else 150))
-            .apply { topMargin = dp(if (compact) 8 else 18); setMargins(dp(8), topMargin, dp(8), 0) })
-        val focusTarget: View = hero
-
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            clipChildren = false
-            clipToPadding = false
-        }
-        for (item in Source.values()) {
-            row.addView(sourceCard(item, item.key == last), LinearLayout.LayoutParams(0, dp(if (compact) 62 else 96), 1f)
-                .apply { setMargins(dp(8), 0, dp(8), 0) })
-        }
-        home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            .apply { topMargin = dp(if (compact) 10 else 18) })
-
-        var firstFavorite: View? = null
-        if (favs.isNotEmpty()) {
-            home.addView(sectionTitle("★  ফেভারিট", compact))
-            firstFavorite = home.getChildAt(home.childCount - 1)
-            home.addView(tileRow(favs, compact))
-            firstFavorite = ((home.getChildAt(home.childCount - 1) as HorizontalScrollView).getChildAt(0) as LinearLayout).getChildAt(0)
-        }
-        if (recent.size > 1) {
-            home.addView(sectionTitle("↺  সম্প্রতি দেখা", compact))
-            home.addView(tileRow(recent, compact))
-        }
-        home.addView(buildLiveSection(compact))
-
-        home.addView(label("OK: চালান   •   ◀ মেনু   •   ভিডিওতে ◀ লিস্ট, ▶ রিফ্রেশ, 0 আগের চ্যানেল, OK ধরুন ☀   •   v2.32",
-            12f, Color.parseColor("#8FA3BF")).apply { setPadding(0, dp(10), 0, 0) })
-        home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
-            setPadding(0, dp(4), 0, 0)
-        })
-
-        // Left menu, then the scrolling page.
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#05080F"), Color.parseColor("#0E1A2E"), Color.parseColor("#05080F"))
-            )
+            setBackgroundColor(navy)
         }
-        home.background = null
+
+        // Left menu.
         val rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setBackgroundColor(Color.parseColor("#0F1A2E"))
-            setPadding(0, dp(if (compact) 8 else 24), 0, dp(8))
+            setPadding(0, u(20), 0, u(8))
         }
-        fun railItem(icon: String, text: String, selected: Boolean, action: () -> Unit) {
-            rail.addView(railButton(icon, text, selected, compact, action), LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(6), dp(if (compact) 2 else 6), dp(6), 0) })
+        rail.addView(icon(R.drawable.ic_device_tv, 28, gold).apply {
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = u(12)
+        })
+        val main = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(u(35), u(18), u(35), u(10))
+            clipChildren = false
+            clipToPadding = false
         }
-        railItem("⌂", "হোম", true) { hero.requestFocus() }
-        railItem("★", "ফেভারিট", false) {
+
+        // Header: name and dates on the left, weather and clock on the right.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(label("ISP TV", sp(23f), Color.WHITE, true).apply { gravity = Gravity.START })
+        val dateLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val englishDate = label("", sp(11f), muted).apply { gravity = Gravity.START }
+        val banglaDate = label("", sp(11f), muted).apply { gravity = Gravity.START }
+        dateLine.addView(englishDate)
+        dateLine.addView(label("  •  ", sp(11f), muted))
+        dateLine.addView(banglaDate)
+        titles.addView(dateLine)
+        header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        // Selecting the weather changes the place.
+        val weather = label("", sp(12f), muted).apply {
+            gravity = Gravity.END
+            setPadding(u(8), u(4), u(8), u(4))
+            maxLines = 2
+        }
+        focusable(weather, { chooseWeatherPlace() }, "#00000000", 8, 1f)
+        header.addView(weather, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { marginEnd = u(22) })
+        header.addView(TextClock(this).apply {
+            format12Hour = "h:mm a"
+            format24Hour = "HH:mm"
+            textSize = sp(26f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        })
+        englishDateView = englishDate
+        banglaDateView = banglaDate
+        weatherView = weather
+        main.addView(header)
+
+        val recent = entries("recent_items")
+        val favs = entries("fav_items")
+        val last = prefs.getString("last_source", null)
+
+        // The last channel watched, played again with OK.
+        val hero = heroCard(recent.firstOrNull())
+        main.addView(hero, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, u(122))
+            .apply { topMargin = u(12) })
+
+        // The three sources.
+        val sources = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((i, item) in Source.values().withIndex()) {
+            sources.addView(sourceCard(item, item.key == last), LinearLayout.LayoutParams(0, u(56), 1f).apply {
+                if (i > 0) marginStart = u(12)
+            })
+        }
+        main.addView(sources, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = u(12) })
+
+        var firstFavorite: View? = null
+        if (favs.isNotEmpty()) {
+            main.addView(sectionTitle(R.drawable.ic_star, "ফেভারিট"))
+            val row = tileRow(favs, 95)
+            firstFavorite = row.second
+            main.addView(row.first)
+        }
+
+        // Recently watched next to the playlists, like the design; the playlists take the whole width when nothing was watched.
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        if (recent.size > 1) {
+            val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            left.addView(sectionTitle(R.drawable.ic_history, "সম্প্রতি দেখা"))
+            left.addView(tileRow(recent, 85).first)
+            bottom.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = u(20) })
+        }
+        bottom.addView(buildLiveSection(), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        main.addView(bottom)
+
+        // One status line at the bottom.
+        val status = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, u(12), 0, 0)
+        }
+        val info = label("", sp(10f), muted).apply {
+            gravity = Gravity.START
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        status.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        status.addView(label("◀ মেনু  •  OK চালান  •  v2.33  •  ", sp(10f), muted))
+        status.addView(label("Majed bin Mohsin", sp(10f), Color.parseColor("#D9B56B"), true))
+        liveInfo = info
+        main.addView(status)
+
+        fun railItem(res: Int, text: String, selected: Boolean, action: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, u(7), 0, u(7))
+            }
+            val color = if (selected) Color.WHITE else muted
+            item.addView(icon(res, 20, color))
+            item.addView(label(text, sp(10f), color).apply { setPadding(0, u(3), 0, 0) })
+            focusable(item, action, if (selected) "#1C2E4D" else "#0F1A2E", 9, 1f)
+            rail.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(u(8), u(5), u(8), 0) })
+        }
+        railItem(R.drawable.ic_home, "হোম", true) { hero.requestFocus() }
+        railItem(R.drawable.ic_star, "ফেভারিট", false) {
             val target = firstFavorite
             if (target != null) target.requestFocus()
             else Toast.makeText(this, "এখনো ফেভারিট নেই। চ্যানেল লিস্টে OK চেপে ধরে রাখুন।", Toast.LENGTH_LONG).show()
         }
-        railItem("▶", "YouTube", false) { openSource(Source.YOUTUBE) }
-        railItem("⟳", "স্ক্যান", false) { startLiveScan(true) }
-        railItem("☰", "প্লেলিস্ট", false) { askPlaylist() }
-        railItem("⚙", "তথ্য", false) { showAbout() }
-        root.addView(rail, LinearLayout.LayoutParams(dp(if (compact) 64 else 104), LinearLayout.LayoutParams.MATCH_PARENT))
+        railItem(R.drawable.ic_brand_youtube, "YouTube", false) { openSource(Source.YOUTUBE) }
+        railItem(R.drawable.ic_refresh, "স্ক্যান", false) { startLiveScan(true) }
+        railItem(R.drawable.ic_list_details, "প্লেলিস্ট", false) { askPlaylist() }
+        railItem(R.drawable.ic_settings, "তথ্য", false) { showAbout() }
+
+        root.addView(rail, LinearLayout.LayoutParams(u(76), LinearLayout.LayoutParams.MATCH_PARENT))
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             clipChildren = false
             clipToPadding = false
-            addView(home)
+            addView(main)
         }
         root.addView(scroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         setContentView(root)
-        focusTarget.requestFocus()
+        // The remote starts on the last channel; the screen is laid out first so that the focus sticks.
+        hero.post { hero.requestFocus() }
         homeHandler.removeCallbacks(homeTick)
         // Posted so that webView is already cleared when it runs.
         homeHandler.post(homeTick)
         startLiveScan(false)
     }
-
-    // ---------------------------------------------------------------- Home rows
 
     private fun entries(key: String): List<JSONObject> = try {
         val array = JSONArray(prefs.getString(key, "[]"))
@@ -771,116 +813,140 @@ class MainActivity : Activity() {
     private fun logo(name: String, sizeDp: Int) = TextView(this).apply {
         text = initials(name)
         gravity = Gravity.CENTER
-        textSize = sizeDp / 3.2f
+        textSize = sp(sizeDp / 3f)
         typeface = Typeface.DEFAULT_BOLD
-        setTextColor(Color.parseColor("#0B1220"))
+        setTextColor(navy)
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.parseColor(logoColors[Math.abs(name.hashCode()) % logoColors.size]))
         }
     }
 
-    private fun focusable(view: View, action: () -> Unit, normal: String = "#13233D", corner: Int = 18) {
-        view.isFocusable = true
-        view.isClickable = true
-        view.background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
-                setColor(Color.parseColor("#1C2E4D")); cornerRadius = dp(corner).toFloat()
-                setStroke(dp(3), Color.parseColor("#F2C46B"))
-            })
-            addState(intArrayOf(), GradientDrawable().apply {
-                setColor(Color.parseColor(normal)); cornerRadius = dp(corner).toFloat()
-            })
-        }
-        view.setOnClickListener { action() }
-        view.setOnFocusChangeListener { v, focused ->
-            val scale = if (focused) 1.05f else 1f
-            v.animate().scaleX(scale).scaleY(scale).setDuration(150).start()
-        }
-    }
-
-    private fun heroCard(entry: JSONObject?, compact: Boolean): View {
+    private fun heroCard(entry: JSONObject?): View {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setPadding(u(14), u(12), u(14), u(12))
         }
-        val name = entry?.optString("name") ?: "Local ISP TV"
-        card.addView(logo(name, if (compact) 56 else 96), LinearLayout.LayoutParams(dp(if (compact) 56 else 96), dp(if (compact) 56 else 96))
-            .apply { marginEnd = dp(if (compact) 14 else 24) })
+        // The picture area: a dark panel with LIVE and a play mark.
+        val thumb = FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
+                Color.parseColor("#25406A"), Color.parseColor("#1A2B47"), Color.parseColor("#3A2A12"))).apply {
+                cornerRadius = u(9).toFloat()
+            }
+        }
+        thumb.addView(icon(R.drawable.ic_player_play, 36, gold).apply {
+            layoutParams = FrameLayout.LayoutParams(u(36), u(36), Gravity.CENTER)
+        })
+        thumb.addView(label("LIVE", sp(10f), Color.WHITE, true).apply {
+            setPadding(u(7), u(2), u(7), u(2))
+            background = box("#D33A3A", 4)
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
+            .apply { setMargins(u(8), u(8), 0, 0) })
+        card.addView(thumb, LinearLayout.LayoutParams(u(170), u(96)).apply { marginEnd = u(22) })
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(label(if (entry != null) "শেষ দেখা চ্যানেল" else "শুরু করুন", if (compact) 11f else 15f, Color.parseColor("#F2C46B")).apply { gravity = Gravity.START })
-        texts.addView(label(name, if (compact) 20f else 32f, Color.WHITE, true).apply {
+        val name = entry?.optString("name") ?: "Local ISP TV"
+        texts.addView(label(if (entry != null) "শেষ দেখা চ্যানেল" else "শুরু করুন", sp(13f), gold).apply { gravity = Gravity.START })
+        texts.addView(label(name, sp(28f), Color.WHITE, true).apply {
             gravity = Gravity.START; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         })
-        val detail = if (entry != null) "${entry.optString("srcName")}  •  ${entry.optString("group")}" else "সরাসরি লাইভ চ্যানেল"
-        texts.addView(label(detail, if (compact) 11f else 15f, Color.parseColor("#B6C4D8")).apply {
+        val group = entry?.optString("group").orEmpty()
+        val detail = if (entry != null) entry.optString("srcName") + (if (group.isNotEmpty()) "  •  $group" else "") else "হোম নেটওয়ার্ক  •  সরাসরি লাইভ চ্যানেল"
+        texts.addView(label(detail, sp(12f), muted).apply {
             gravity = Gravity.START; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         })
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(u(13), u(5), u(13), u(5))
+            background = box("#F2C46B", 20)
+        }
+        pill.addView(icon(R.drawable.ic_player_play, 14, navy))
+        pill.addView(label("  OK চাপলে চালু হবে", sp(11f), navy, true))
+        texts.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = u(9) })
         card.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        card.addView(label("▶  OK চাপুন", if (compact) 12f else 17f, Color.parseColor("#0B1220"), true).apply {
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            background = GradientDrawable().apply { setColor(Color.parseColor("#F2C46B")); cornerRadius = dp(30).toFloat() }
-        })
-        focusable(card, { if (entry != null) openEntry(entry) else openSource(Source.LOCAL) }, "#13233D", 22)
+        focusable(card, { if (entry != null) openEntry(entry) else openSource(Source.LOCAL) }, "#13233D", 13, 1.015f)
         return card
     }
 
-    private fun sectionTitle(text: String, compact: Boolean) = label(text, if (compact) 13f else 17f, Color.WHITE, true).apply {
-        gravity = Gravity.START
-        setPadding(dp(10), dp(if (compact) 10 else 18), 0, dp(6))
+    private fun sourceCard(item: Source, lastWatched: Boolean): View {
+        val (res, color, line) = when (item) {
+            Source.LOCAL -> Triple(R.drawable.ic_router, "#13233D", "হোম নেটওয়ার্ক")
+            Source.JATRAPALA -> Triple(R.drawable.ic_masks_theater, "#1E1630", "লাইভ  •  ইন্টারনেট")
+            Source.YOUTUBE -> Triple(R.drawable.ic_brand_youtube, "#2A1418", "বাংলা নিউজ ও স্পোর্টস")
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(u(15), u(6), u(15), u(6))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(icon(res, 17, Color.WHITE))
+        val title = if (item == Source.JATRAPALA) "Jatrapala" else item.title
+        top.addView(label("  $title", sp(15f), Color.WHITE, true).apply { maxLines = 1 })
+        card.addView(top)
+        card.addView(label(if (lastWatched) "$line  •  শেষ দেখা" else line, sp(11f), soft).apply {
+            gravity = Gravity.START; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        focusable(card, { openSource(item) }, color, 13)
+        return card
     }
 
-    private fun tileRow(items: List<JSONObject>, compact: Boolean): View {
+    private fun sectionTitle(res: Int, text: String): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, u(11), 0, u(6))
+        }
+        row.addView(icon(res, 14, gold))
+        row.addView(label("  $text", sp(13f), Color.WHITE))
+        return row
+    }
+
+    // A row of channel tiles; returns the row and its first tile.
+    private fun tileRow(items: List<JSONObject>, widthDp: Int): Pair<View, View?> {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(6), dp(4), dp(6), dp(4))
+            setPadding(u(3), u(3), u(3), u(3))
         }
+        var first: View? = null
         for (entry in items.take(12)) {
             val name = entry.optString("name")
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(6), dp(6), dp(6), dp(6))
+                setPadding(u(4), u(4), u(4), u(4))
             }
-            val size = if (compact) 34 else 54
-            tile.addView(logo(name, size), LinearLayout.LayoutParams(dp(size), dp(size)))
-            tile.addView(label(name, if (compact) 11f else 14f, Color.WHITE).apply {
+            tile.addView(logo(name, 36), LinearLayout.LayoutParams(u(36), u(36)))
+            tile.addView(label(name, sp(11.5f), Color.WHITE).apply {
                 maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(0, dp(6), 0, 0)
+                setPadding(0, u(6), 0, 0)
             })
-            focusable(tile, { openEntry(entry) }, "#1A2B47", 16)
-            row.addView(tile, LinearLayout.LayoutParams(dp(if (compact) 92 else 140), dp(if (compact) 78 else 120))
-                .apply { setMargins(dp(6), 0, dp(6), 0) })
+            focusable(tile, { openEntry(entry) }, "#1A2B47", 11)
+            row.addView(tile, LinearLayout.LayoutParams(u(widthDp), u(68)).apply { marginEnd = u(11) })
+            if (first == null) first = tile
         }
-        return HorizontalScrollView(this).apply {
+        val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             clipChildren = false
             clipToPadding = false
             addView(row)
         }
-    }
-
-    private fun railButton(icon: String, text: String, selected: Boolean, compact: Boolean, action: () -> Unit): View {
-        val item = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(if (compact) 4 else 10), 0, dp(if (compact) 4 else 10))
-        }
-        val color = Color.parseColor(if (selected) "#FFFFFF" else "#8FA3BF")
-        item.addView(label(icon, if (compact) 16f else 24f, color))
-        item.addView(label(text, if (compact) 10f else 13f, color))
-        focusable(item, action, if (selected) "#1C2E4D" else "#0F1A2E", 14)
-        return item
+        return scroll to first
     }
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.32")
+            .setTitle("ISP TV 2.33")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
-                "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\nDesigned & developed by Majed bin Mohsin")
+                "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
+                "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
             .setPositiveButton("ঠিক আছে", null)
             .setNeutralButton("স্ক্যানের বিবরণ") { _, _ -> showScanReport() }
             .setNegativeButton("আবহাওয়ার জায়গা") { _, _ -> chooseWeatherPlace() }
@@ -889,24 +955,28 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- BDIX live TV servers
 
-    private fun buildLiveSection(compact: Boolean): View {
+    // Playlists and servers found on this network, as small tiles under one title.
+    private fun buildLiveSection(): View {
         val section = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val info = label("", 12f, Color.parseColor("#C3D0E0")).apply {
-            gravity = Gravity.START
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, u(11), 0, u(6))
+        }
+        head.addView(icon(R.drawable.ic_list_details, 14, gold))
+        head.addView(label("  প্লেলিস্ট ও সার্ভার", sp(13f), Color.WHITE))
+        val title = label("", sp(10f), muted).apply {
+            gravity = Gravity.END
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(10), dp(6), dp(10), 0)
         }
-        val title = label("", 12f, Color.parseColor("#D9B56B"), true).apply {
-            gravity = Gravity.START
-            setPadding(dp(10), dp(2), dp(10), dp(2))
-        }
+        head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(u(3), u(3), u(3), u(3))
         }
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -914,42 +984,30 @@ class MainActivity : Activity() {
             clipToPadding = false
             addView(row)
         }
-        section.addView(info)
-        section.addView(title)
-        section.addView(scroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(if (compact) 56 else 80)))
-        liveInfo = info
+        section.addView(head)
+        section.addView(scroll)
         liveTitle = title
         liveRow = row
         return section
     }
 
     private fun liveCard(title: String, subtitle: String, key: String, action: () -> Unit): View {
-        val card = LinearLayout(this).apply {
+        val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(6), dp(16), dp(6))
-            isFocusable = true
-            isClickable = true
+            gravity = Gravity.CENTER
+            setPadding(u(6), u(4), u(6), u(4))
             tag = key
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused),
-                    gradient("#2A5A8F", "#1D3557", Color.parseColor("#F2D18B"), 3))
-                addState(intArrayOf(), gradient("#12304F", "#0D1524", Color.parseColor("#26354A"), 1))
-            }
-            setOnClickListener { action() }
-            setOnFocusChangeListener { view, focused ->
-                val scale = if (focused) 1.05f else 1f
-                view.animate().scaleX(scale).scaleY(scale).setDuration(150).start()
-            }
         }
-        card.addView(label(title, 15f, Color.WHITE, true).apply {
-            gravity = Gravity.START
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
+        val plus = key == "mine"
+        tile.addView(icon(if (plus) R.drawable.ic_plus else if (key.startsWith("http")) R.drawable.ic_router else R.drawable.ic_list_details,
+            22, Color.parseColor(if (plus) "#F2C46B" else "#9FD3FF")))
+        tile.addView(label(title, sp(11.5f), Color.WHITE).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, u(5), 0, 0)
         })
-        card.addView(label(subtitle, 12f, Color.parseColor("#C3D0E0")).apply { gravity = Gravity.START })
-        return card
+        tile.addView(label(subtitle, sp(9f), muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        focusable(tile, action, "#1A2B47", 11)
+        return tile
     }
 
     private fun showFound(servers: List<LiveScanner.Server>, status: String, canScan: Boolean) {
@@ -957,24 +1015,23 @@ class MainActivity : Activity() {
         // A site without a live TV list the app can play is not shown.
         val hidden = servers.count { it.channels == 0 }
         val playable = servers.filter { it.channels > 0 }
-        liveTitle?.text = "BDIX LIVE TV   •   $status" + if (hidden > 0) "   •   $hidden টি সাইটে লাইভ টিভি নেই (লুকানো)" else ""
+        liveTitle?.text = status + if (hidden > 0) "  •  $hidden টি লুকানো" else ""
         val focusedKey = row.findFocus()?.tag as? String
         row.removeAllViews()
-        fun add(card: View) = row.addView(card, LinearLayout.LayoutParams(dp(210), LinearLayout.LayoutParams.MATCH_PARENT)
-            .apply { setMargins(dp(6), 0, dp(6), 0) })
+        fun add(card: View) = row.addView(card, LinearLayout.LayoutParams(u(92), u(68)).apply { marginEnd = u(11) })
         // A public playlist on the internet: it is there on every network.
-        add(liveCard("Mrgify BDIX IPTV", "পাবলিক তালিকা • প্রায় ৩৫০ চ্যানেল", "mrgify") {
+        add(liveCard("Mrgify", "পাবলিক তালিকা", "mrgify") {
             startActivity(Intent(this, LiveServerActivity::class.java)
                 .putExtra("url", "https://raw.githubusercontent.com/abusaeeidx/Mrgify-BDIX-IPTV/main/playlist.m3u")
                 .putExtra("name", "Mrgify BDIX IPTV").putExtra("check", true).putExtra("smooth", true).putExtra("sections", true))
         })
-        add(liveCard("Zaman-Topu IPTV", "পাবলিক তালিকা • বাংলা, হিন্দি, ইংলিশ", "zaman") {
+        add(liveCard("Zaman-Topu", "বাংলা • হিন্দি • ইংলিশ", "zaman") {
             startActivity(Intent(this, LiveServerActivity::class.java)
                 .putExtra("url", "https://raw.githubusercontent.com/Zaman-Topu/Ip-tv-Collection/main/FINAL_IPTV_ACTIVE.m3u")
                 .putExtra("name", "Zaman-Topu IPTV").putExtra("check", true).putExtra("smooth", true).putExtra("sections", true)
                 .putExtra("languages", true))
         })
-        add(liveCard("Rokon IPTV", "পাবলিক তালিকা • বাংলা ও আন্তর্জাতিক", "rokon") {
+        add(liveCard("Rokon IPTV", "পাবলিক তালিকা", "rokon") {
             startActivity(Intent(this, LiveServerActivity::class.java)
                 .putExtra("url", "https://raw.githubusercontent.com/time2shine/Rokon-IPTV/main/playlist.m3u")
                 .putExtra("name", "Rokon IPTV").putExtra("check", true).putExtra("smooth", true)
@@ -986,11 +1043,9 @@ class MainActivity : Activity() {
                     .putExtra("url", server.url).putExtra("name", server.name))
             })
         }
-        add(liveCard("＋ নিজের প্লেলিস্ট", prefs.getString("my_playlist", "").orEmpty().ifEmpty { "M3U লিংক যোগ করুন" }, "mine") {
+        add(liveCard("নিজের", if (prefs.getString("my_playlist", "").isNullOrEmpty()) "লিংক যোগ করুন" else "M3U", "mine") {
             askPlaylist()
         })
-        if (canScan) add(liveCard("⟳  আবার স্ক্যান", "নেটওয়ার্কে সার্ভার খুঁজুন", "rescan") { startLiveScan(true) })
-        if (canScan) add(liveCard("📋  স্ক্যানের বিবরণ", "কোন ঠিকানায় কী পাওয়া গেছে", "report") { showScanReport() })
         if (focusedKey != null) {
             for (i in 0 until row.childCount) {
                 if (row.getChildAt(i).tag == focusedKey) row.getChildAt(i).requestFocus()
@@ -1044,7 +1099,7 @@ class MainActivity : Activity() {
         val local = LiveScanner.localAddresses().joinToString(", ").ifEmpty { "?" }
         val saved = prefs.getString("net_info_${key.hashCode()}", null)?.split("|")
         fun line(isp: String?, ip: String?) =
-            "📶 নেটওয়ার্ক: ${isp?.ifBlank { null } ?: "…"}   •   পাবলিক IP: ${ip?.ifBlank { null } ?: "…"}   •   এই ডিভাইসের IP: $local"
+            "● সংযুক্ত  •  ${isp?.ifBlank { null } ?: "…"}  •  IP ${ip?.ifBlank { null } ?: "…"}  •  এই ডিভাইস $local"
         liveInfo?.text = line(saved?.getOrNull(1), saved?.getOrNull(0))
         if (!fetchOnline && saved != null) return
         val run = scanRun
@@ -1084,7 +1139,7 @@ class MainActivity : Activity() {
         val key = LiveScanner.networkKey()
         if (key.isEmpty()) {
             scanRun++
-            liveInfo?.text = "📶 নেটওয়ার্ক: Wi-Fi বা LAN-এ যুক্ত নন"
+            liveInfo?.text = "○ Wi-Fi বা LAN-এ যুক্ত নন"
             showFound(emptyList(), "Wi-Fi বা LAN-এ যুক্ত হলে স্ক্যান হবে", false)
             return
         }
@@ -1142,10 +1197,17 @@ class MainActivity : Activity() {
     }
 
     // The last result is shown at once; a new one is fetched when it is 20 minutes old.
+    // The saved weather has three lines (weather, place, source); Home shows the first two on one line.
+    private fun setWeather(text: String) {
+        val lines = text.lines()
+        val place = lines.getOrNull(1)?.substringBefore(" • ")?.removePrefix("≈ ").orEmpty()
+        weatherView?.text = if (lines.size >= 3) "${lines[0]}  •  $place" else text
+    }
+
     private fun showSavedWeather() {
         val age = System.currentTimeMillis() - prefs.getLong("weather_time", 0)
         val saved = prefs.getString("weather_text", null)
-        weatherView?.text = if (saved != null && age < 3 * 3_600_000L) saved else "আবহাওয়া…\nOpen-Meteo.com"
+        setWeather(if (saved != null && age < 3 * 3_600_000L) saved else "আবহাওয়া…\nOpen-Meteo.com")
     }
 
     private fun updateWeather() {
@@ -1172,9 +1234,9 @@ class MainActivity : Activity() {
                 if (text != null) {
                     prefs.edit().putString("weather_text", text)
                         .putLong("weather_time", System.currentTimeMillis()).apply()
-                    weatherView?.text = text
+                    setWeather(text)
                 } else if (System.currentTimeMillis() - prefs.getLong("weather_time", 0) >= 3 * 3_600_000L) {
-                    weatherView?.text = "আবহাওয়া পাওয়া যায়নি\nজায়গা বাছতে OK চাপুন"
+                    setWeather("আবহাওয়া পাওয়া যায়নি\nজায়গা বাছতে OK চাপুন")
                 }
             }
         }
@@ -1201,39 +1263,6 @@ class MainActivity : Activity() {
     ).apply {
         cornerRadius = dp(22).toFloat()
         setStroke(dp(strokeDp), stroke)
-    }
-
-    private fun sourceCard(item: Source, lastWatched: Boolean): View {
-        val local = item == Source.LOCAL
-        val youtube = item == Source.YOUTUBE
-        val dim = if (local) "#12304F" else if (youtube) "#451A1E" else "#3A1E45"
-        val bright = if (local) "#1677C8" else if (youtube) "#A8323C" else "#8A3A8F"
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(8), dp(18), dp(8))
-            isFocusable = true
-            isClickable = true
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused),
-                    gradient(bright, dim, Color.parseColor("#F2D18B"), 3))
-                addState(intArrayOf(),
-                    gradient(dim, "#0D1524", Color.parseColor("#26354A"), 1))
-            }
-            setOnClickListener { openSource(item) }
-            setOnFocusChangeListener { view, focused ->
-                val scale = if (focused) 1.05f else 1f
-                view.animate().scaleX(scale).scaleY(scale).setDuration(150).start()
-                view.elevation = dp(if (focused) 12 else 0).toFloat()
-            }
-        }
-        fun line(text: String, size: Float, color: String, bold: Boolean = false) {
-            card.addView(label(text, size, Color.parseColor(color), bold).apply { gravity = Gravity.START })
-        }
-        val small = resources.configuration.screenHeightDp < 480
-        line(item.title, if (small) 15f else 22f, "#FFFFFF", true)
-        line((if (local) "হোম নেটওয়ার্ক • " else "ইন্টারনেট • ") + item.subtitle, if (small) 10f else 13f, "#C3D0E0")
-        return card
     }
 
     // ---------------------------------------------------------------- Player

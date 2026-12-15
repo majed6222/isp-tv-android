@@ -35,7 +35,9 @@ object LiveScanner {
 
     private val liveHint = Regex("channel_logo|/api/channels|LiveTV|live tv|live-tv|iptv|video\\.m3u8|videojs|hls\\.js|\\.m3u[\"'\\s?]", RegexOption.IGNORE_CASE)
     // Paid or app-only streaming platforms: never shown.
-    private val platform = Regex("bioscope|toffee|binge|chorki|hoichoi|aynaott|ayna\\.tv|tapmad|rtvplus|iscreen|deeptoplay|sonyliv|hotstar|jiocinema|zee5|tsports\\.com", RegexOption.IGNORE_CASE)
+    private val platform = Regex("bioscope|toffee|binge|chorki|hoichoi|aynaott|ayna\\.tv|tapmad|rtvplus|iscreen|deeptoplay|sonyliv|hotstar|jiocinema|zee5|tsports\\.com|gpcdn\\.net|jiotv|tataplay|tatasky|tata sky|akashgo", RegexOption.IGNORE_CASE)
+    // A link that carries someone's IPTV account (user name and password in the path) or a box's MAC address.
+    private val accountLink = Regex("/(live|movie|series)/[^/]+/[^/]+/\\d+(\\.\\w+)?$|([0-9a-f]{2}[:-]){5}[0-9a-f]{2}", RegexOption.IGNORE_CASE)
     private val webPorts = listOf(80, 8080, 8000)
 
     fun isPlatform(text: String) = platform.containsMatchIn(text)
@@ -328,7 +330,9 @@ object LiveScanner {
 
     /** Reads a server's channels; streams of paid platforms (Toffee, Bioscope …) are left out. */
     fun channelsOf(address: String): List<Channel> =
-        rawChannelsOf(address).filter { !isPlatform(it.url) && !isPlatform(it.name) }
+        rawChannelsOf(address).filter {
+            !isPlatform(it.url) && !isPlatform(it.name) && !isPlatform(it.group) && !accountLink.containsMatchIn(it.url)
+        }
 
     private fun rawChannelsOf(address: String): List<Channel> {
         val base = address.replaceFirst(Regex("[^/]*$"), "")
