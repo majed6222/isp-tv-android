@@ -741,7 +741,7 @@ class MainActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         status.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        status.addView(label(if (upright) "v2.34  •  " else "◀ মেনু  •  OK চালান  •  v2.34  •  ", sp(10f), muted))
+        status.addView(label(if (upright) "v2.34.1  •  " else "◀ মেনু  •  OK চালান  •  v2.34.1  •  ", sp(10f), muted))
         status.addView(label("Majed bin Mohsin", sp(10f), Color.parseColor("#D9B56B"), true))
         liveInfo = info
         main.addView(status)
@@ -965,7 +965,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.34")
+            .setTitle("ISP TV 2.34.1")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1113,17 +1113,22 @@ class MainActivity : Activity() {
     }
 
     private fun showScanReport() {
-        val text = LiveScanner.localReport().ifEmpty { "এখনো লোকাল খোঁজ হয়নি। \"আবার স্ক্যান\" চাপুন।" }
+        // The last report of this network is kept, so it is there after the app restarts too.
+        val key = "scan_report_${LiveScanner.networkKey().hashCode()}"
+        val fresh = LiveScanner.localReport()
+        if (fresh.isNotEmpty()) prefs.edit().putString(key, fresh).apply()
+        val text = fresh.ifEmpty { prefs.getString(key, null) }
+            ?: "এই নেটওয়ার্কে এখনো লোকাল খোঁজ হয়নি। \"আবার স্ক্যান\" চাপুন, স্ক্যান শেষ হলে আবার খুলুন।"
         AlertDialog.Builder(this)
-            .setTitle("স্ক্যানের বিবরণ")
-            .setMessage(text.replace(": ", ":\n").replace("), ", ")\n"))
+            .setTitle("স্ক্যানের বিবরণ: কোন সার্ভার কী কাজের")
+            .setMessage(text)
             .setPositiveButton("ঠিক আছে", null)
             .show()
     }
 
     private fun foundSummary(servers: List<LiveScanner.Server>): String {
         val count = servers.count { it.channels > 0 }
-        return if (count > 0) "এই নেটওয়ার্কে $count টি লাইভ সার্ভার" else "এই নেটওয়ার্কে কোনো লাইভ সার্ভার পাওয়া যায়নি"
+        return if (count > 0) "লাইভ সার্ভার $count টি" else "লাইভ সার্ভার নেই"
     }
 
     /** Shows the network before the BDIX title: provider name, public IP and this device's own IP. */
@@ -1213,6 +1218,9 @@ class MainActivity : Activity() {
                         scannedKey = key
                         scannedAt = SystemClock.elapsedRealtime()
                         showFound(result, foundSummary(result) + LiveScanner.localShort().let { if (it.isEmpty()) "" else "   •   $it" }, true)
+                        LiveScanner.localReport().takeIf { it.isNotEmpty() }?.let {
+                            prefs.edit().putString("scan_report_${key.hashCode()}", it).apply()
+                        }
                     }
                 }
             }

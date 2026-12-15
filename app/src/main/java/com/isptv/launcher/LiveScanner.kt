@@ -35,7 +35,7 @@ object LiveScanner {
 
     private val liveHint = Regex("channel_logo|/api/channels|LiveTV|live tv|live-tv|iptv|video\\.m3u8|videojs|hls\\.js|\\.m3u[\"'\\s?]", RegexOption.IGNORE_CASE)
     // Paid or app-only streaming platforms: never shown.
-    private val platform = Regex("bioscope|toffee|binge|chorki|hoichoi|aynaott|ayna\\.tv|tapmad|rtvplus|iscreen|deeptoplay|sonyliv|hotstar|jiocinema|zee5|tsports\\.com|gpcdn\\.net|jiotv|tataplay|tatasky|tata sky|akashgo", RegexOption.IGNORE_CASE)
+    private val platform = Regex("bioscope|toffee|binge|chorki|hoichoi|aynaott|ayna\\.tv|tapmad|rtvplus|iscreen|deeptoplay|sonyliv|hotstar|jiocinema|zee5|tsports\\.com|gpcdn\\.net|jiotv|tataplay|tatasky|tata sky|akash ?go", RegexOption.IGNORE_CASE)
     // A link that carries someone's IPTV account (user name and password in the path) or a box's MAC address.
     private val accountLink = Regex("/(live|movie|series)/[^/]+/[^/]+/\\d+(\\.\\w+)?$|([0-9a-f]{2}[:-]){5}[0-9a-f]{2}", RegexOption.IGNORE_CASE)
     private val webPorts = listOf(80, 8080, 8000)
@@ -49,16 +49,39 @@ object LiveScanner {
     private val localInfo = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** A short line for the Home screen. */
-    fun localShort(): String = if (localSummary.isEmpty()) "" else "লোকাল খোঁজে ${localOpen.size}টি সার্ভার খোলা"
+    fun localShort(): String = if (localSummary.isEmpty()) "" else "লোকাল ${localOpen.size}টি খোলা"
 
-    /** The local search in one line, with what each open server turned out to be. */
-    fun localReport(): String {
-        if (localOpen.isEmpty()) return localSummary
-        val shown = localOpen.take(16).joinToString(", ") { url ->
-            val info = if (hostOf(url) in hiddenHosts) "Local ISP TV" else localInfo[url]
-            url.removePrefix("http://").removeSuffix("/") + (if (info.isNullOrBlank()) "" else " ($info)")
+    /** What a server is for, in plain words, judged from its page. */
+    private fun role(info: String): String {
+        val text = info.lowercase()
+        return when {
+            info == "Local ISP TV" -> "লাইভ টিভি (Local ISP TV কার্ডে আছে)"
+            "📺?" in info -> "লাইভ টিভির চিহ্ন আছে, কিন্তু চ্যানেল পড়া যায়নি"
+            "📺" in info -> "লাইভ টিভি"
+            "বাদ" in info -> "পেইড প্ল্যাটফর্ম (বাদ দেওয়া হয়েছে)"
+            info == "সাড়া নেই" -> "সাড়া দেয়নি"
+            info == "লগইন লাগে" || "লগইন" in info -> "লগইন লাগে (সম্ভবত অ্যাডমিন প্যানেল)"
+            Regex("movie|film|cinema|flix|dm\\b|^dm|video|series|vod").containsMatchIn(text) -> "মুভি বা ভিডিও সাইট"
+            Regex("index of|ftp|h5ai|file").containsMatchIn(text) -> "ফাইল (FTP) সার্ভার"
+            Regex("routeros|mikrotik|router|openwrt|tp-link|tplink|tenda|huawei|zte|netgear|d-link|dlink|cisco|ubiquiti|unifi|opening").containsMatchIn(text) -> "রাউটার বা নেটওয়ার্ক যন্ত্র"
+            Regex("xenserver|citrix|vmware|esxi|proxmox|hyper-v|cpanel|plesk").containsMatchIn(text) -> "ISP-র সার্ভার পরিচালনার পেজ"
+            Regex("support|billing|bill|payment|customer|ticket|portal|limited|ltd").containsMatchIn(text) -> "ISP-র সাপোর্ট বা বিলের পেজ"
+            text.startsWith("http ") -> "পেজ নেই ($info)"
+            else -> "অন্য ওয়েব পেজ"
         }
-        return "$localSummary: $shown" + (if (localOpen.size > 16) " …" else "")
+    }
+
+    /** The local search, one server per line: address, what it is for, and its page title. */
+    fun localReport(): String {
+        if (localSummary.isEmpty()) return ""
+        if (localOpen.isEmpty()) return localSummary
+        val lines = localOpen.take(30).map { url ->
+            val info = if (hostOf(url) in hiddenHosts) "Local ISP TV" else localInfo[url].orEmpty()
+            val title = info.substringBefore(" • ").takeIf { it.isNotBlank() }
+            val shownTitle = if (title != null && title != "সাড়া নেই" && title != "লগইন লাগে" && !title.startsWith("HTTP") && title != "Local ISP TV") "  [$title]" else ""
+            "• " + url.removePrefix("http://").removeSuffix("/") + " — " + role(info) + shownTitle
+        }
+        return localSummary + "\n\n" + lines.joinToString("\n") + (if (localOpen.size > 30) "\n…" else "")
     }
     private val hiddenHosts = setOf("172.17.50.112", "jatrapala.com", "www.jatrapala.com")
 
@@ -317,7 +340,7 @@ object LiveScanner {
             text.isBlank() -> "ফাঁকা পেজ"
             else -> "শিরোনাম নেই"
         }
-        if (!(text.trimStart().startsWith("#EXTM3U") || liveHint.containsMatchIn(text) || text.contains(".m3u8"))) {
+        if (!(isPlaylist(text) || liveHint.containsMatchIn(text) || text.contains(".m3u8"))) {
             note(kind)
             return null
         }
@@ -341,7 +364,7 @@ object LiveScanner {
             if (list.isNotEmpty()) return list
         }
         val page = fetch(address, 3000, 6000, 3_000_000)?.takeIf { it.status == 200 } ?: return emptyList()
-        if (page.text.trimStart().startsWith("#EXTM3U")) return parseM3u(page.text, base)
+        if (isPlaylist(page.text)) return parseM3u(page.text, base)
         // A page that carries its channel list inside its own text or script files.
         val inPage = parseLinks(page.text, base)
         if (inPage.isNotEmpty()) return inPage
@@ -487,6 +510,10 @@ object LiveScanner {
     } catch (e: Exception) {
         null
     }
+
+    // A playlist may start with comment lines before #EXTM3U, so the first lines are looked at.
+    private fun isPlaylist(text: String) =
+        text.lineSequence().take(60).any { it.trim().startsWith("#EXTM3U") } || text.contains("#EXTINF")
 
     fun parseM3u(text: String, base: String): List<Channel> {
         val out = ArrayList<Channel>()
