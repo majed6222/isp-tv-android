@@ -658,7 +658,7 @@ class MainActivity : Activity() {
         home.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         home.addView(buildLiveSection(compact))
 
-        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.30",
+        home.addView(label("OK / Tap: Watch   •   ভিডিওতে ◀: Channel list   •   ▶: Refresh   •   Hold OK: ☀   •   v2.31",
             12f, Color.parseColor("#6F829A")))
         home.addView(label("Designed & developed by Majed bin Mohsin", 14f, Color.parseColor("#D9B56B"), true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -770,12 +770,52 @@ class MainActivity : Activity() {
                     .putExtra("url", server.url).putExtra("name", server.name))
             })
         }
+        add(liveCard("＋ নিজের প্লেলিস্ট", prefs.getString("my_playlist", "").orEmpty().ifEmpty { "M3U লিংক যোগ করুন" }, "mine") {
+            askPlaylist()
+        })
         if (canScan) add(liveCard("⟳  আবার স্ক্যান", "নেটওয়ার্কে সার্ভার খুঁজুন", "rescan") { startLiveScan(true) })
+        if (canScan) add(liveCard("📋  স্ক্যানের বিবরণ", "কোন ঠিকানায় কী পাওয়া গেছে", "report") { showScanReport() })
         if (focusedKey != null) {
             for (i in 0 until row.childCount) {
                 if (row.getChildAt(i).tag == focusedKey) row.getChildAt(i).requestFocus()
             }
         }
+    }
+
+    // A playlist address of the viewer's own: kept, then played like the public lists.
+    private fun askPlaylist() {
+        val box = android.widget.EditText(this).apply {
+            setSingleLine()
+            hint = "https://…/playlist.m3u"
+            setText(prefs.getString("my_playlist", ""))
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("নিজের প্লেলিস্ট (M3U লিংক)")
+            .setView(box)
+            .setPositiveButton("চালান") { _, _ ->
+                val url = box.text.toString().trim()
+                if (!(url.startsWith("http://") || url.startsWith("https://"))) {
+                    Toast.makeText(this, "লিংক http:// বা https:// দিয়ে শুরু হতে হবে", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                prefs.edit().putString("my_playlist", url).apply()
+                startActivity(Intent(this, LiveServerActivity::class.java)
+                    .putExtra("url", url).putExtra("name", "নিজের প্লেলিস্ট")
+                    .putExtra("check", true).putExtra("sections", true))
+                startLiveScan(false)
+            }
+            .setNegativeButton("বাতিল", null)
+            .show()
+    }
+
+    private fun showScanReport() {
+        val text = LiveScanner.localReport().ifEmpty { "এখনো লোকাল খোঁজ হয়নি। \"আবার স্ক্যান\" চাপুন।" }
+        AlertDialog.Builder(this)
+            .setTitle("স্ক্যানের বিবরণ")
+            .setMessage(text.replace(": ", ":\n").replace("), ", ")\n"))
+            .setPositiveButton("ঠিক আছে", null)
+            .show()
     }
 
     private fun foundSummary(servers: List<LiveScanner.Server>): String {
@@ -869,7 +909,7 @@ class MainActivity : Activity() {
                     if (run == scanRun) {
                         scannedKey = key
                         scannedAt = SystemClock.elapsedRealtime()
-                        showFound(result, foundSummary(result) + "\n" + LiveScanner.localReport(), true)
+                        showFound(result, foundSummary(result) + LiveScanner.localShort().let { if (it.isEmpty()) "" else "   •   $it" }, true)
                     }
                 }
             }
@@ -1429,7 +1469,7 @@ class MainActivity : Activity() {
             val data = try { JSONObject(result ?: "{}") } catch (e: Exception) { JSONObject() }
             val boost = data.remove("soundBoost") as? String ?: "-"
             val page = data.toString(2)
-            val report = "ISP TV 2.30\nsound boost: $boost\n" +
+            val report = "ISP TV 2.31\nsound boost: $boost\n" +
                 "source: ${source?.key}\nchannels found: ${jatraChannels.size}\n" +
                 "stream: ${lastStreamUrl?.substringBefore('?') ?: "-"}\n" +
                 "remote:\n${remoteLog.joinToString("\n")}\n$page"

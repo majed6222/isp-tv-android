@@ -11,8 +11,8 @@ android {
         applicationId = "com.isptv.launcher"
         minSdk = 23
         targetSdk = 35
-        versionCode = 40
-        versionName = "2.30"
+        versionCode = 41
+        versionName = "2.31"
     }
 
     signingConfigs {
@@ -53,4 +53,6 @@ dependencies {
     // The phone's or TV's own video player, for BDIX live servers.
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    // FFmpeg audio decoders (AC3, E-AC3 …), used only when the device cannot play a sound format itself.
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.4.1+1")
 }

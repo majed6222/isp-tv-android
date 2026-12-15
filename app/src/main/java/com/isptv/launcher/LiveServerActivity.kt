@@ -33,6 +33,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
@@ -520,7 +521,10 @@ class LiveServerActivity : Activity() {
                 .setAllowCrossProtocolRedirects(true)
                 .setUserAgent(browserAgent())
             if (jatra) http.setDefaultRequestProperties(mapOf("Referer" to "http://jatrapala.com/"))
-            val player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
+            // The device's own decoders first; FFmpeg only for sound formats the device cannot play.
+            val renderers = DefaultRenderersFactory(this)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            val player = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
             surface?.let { player.setVideoSurfaceView(it) }
             player.addListener(object : Player.Listener {
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {

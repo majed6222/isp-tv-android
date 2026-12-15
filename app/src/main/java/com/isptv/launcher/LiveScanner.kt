@@ -46,6 +46,9 @@ object LiveScanner {
     // What each open local server is, by its address: its page title and whether it looks like live TV.
     private val localInfo = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /** A short line for the Home screen. */
+    fun localShort(): String = if (localSummary.isEmpty()) "" else "লোকাল খোঁজে ${localOpen.size}টি সার্ভার খোলা"
+
     /** The local search in one line, with what each open server turned out to be. */
     fun localReport(): String {
         if (localOpen.isEmpty()) return localSummary
