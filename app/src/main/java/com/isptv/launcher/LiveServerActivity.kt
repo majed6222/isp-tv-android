@@ -84,11 +84,19 @@ class LiveServerActivity : Activity() {
     private var autoRefreshedFor = ""
     private var number = ""
     private val jumpToNumber = Runnable {
-        val wanted = number.toIntOrNull()
+        val typed = number
+        val wanted = typed.toIntOrNull()
         number = ""
+        // A single 0 goes back to the previous channel.
+        if (typed == "0") { goPrevious(); return@Runnable }
         if (wanted != null && wanted in 1..channels.size) play(wanted - 1) else notice("এই নম্বরে চ্যানেল নেই", 2000)
     }
     private var filter = ""
+    private var previous = -1
+    private var shownHeight = 0
+    private val hidden = HashSet<String>()
+    // Extras that describe how this list was opened; kept with recent and favorite channels so Home can reopen them.
+    private val flagNames = listOf("check", "sections", "smooth", "languages", "jatra", "fallback", "groups")
     private val favorites = HashSet<String>()
     private var rowChannel = listOf<Int>()
     private var callerFallback = false
@@ -131,6 +139,7 @@ class LiveServerActivity : Activity() {
         jatra = intent.getBooleanExtra("jatra", false)
         sections = intent.getBooleanExtra("sections", false)
         favorites.addAll(prefs.getString("fav_urls", "").orEmpty().split("\n").filter { it.isNotBlank() })
+        hidden.addAll(prefs.getString("hidden_urls", "").orEmpty().split("\n").filter { it.isNotBlank() })
         callerFallback = intent.getBooleanExtra("fallback", jatra)
         if (!address.startsWith("http://") && !address.startsWith("https://")) {
             finish()
@@ -186,6 +195,7 @@ class LiveServerActivity : Activity() {
             add("☰") { if (list.visibility == View.VISIBLE) hideList() else showList() }
             add("★") { toggleFavorite(index) }
             add("⟳") { refreshChannel() }
+            add("↺") { goPrevious() }
             add("▲") { step(1) }
             add("▼") { step(-1) }
             add("⌂") { finish() }
@@ -210,10 +220,10 @@ class LiveServerActivity : Activity() {
                     }
                 }
             }
-            // Long press on OK (or a long touch) adds or removes a favorite.
+            // Long press on OK (or a long touch): favorite, hide, or bring hidden channels back.
             setOnItemLongClickListener { _, _, position, _ ->
                 val code = rowChannel.getOrNull(position) ?: -1
-                if (code >= 0) toggleFavorite(code)
+                if (code >= 0) channelMenu(code)
                 code >= 0
             }
         }
@@ -246,15 +256,20 @@ class LiveServerActivity : Activity() {
         dimView = dim
         surface = sv
         right.addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        // The information bar floats over the bottom of the picture and hides itself after a few seconds.
         message = TextView(this).apply {
             textSize = 15f
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#0E1A2E"))
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#E6091020"))
+                cornerRadius = dp(16).toFloat()
+            }
+            setPadding(dp(18), dp(10), dp(18), dp(10))
             visibility = View.GONE
         }
-        right.addView(message, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        frame.addView(message, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+        ).apply { setMargins(dp(16), 0, dp(16), dp(16)) })
         row.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         web = player
         setContentView(row)
@@ -284,9 +299,15 @@ class LiveServerActivity : Activity() {
             val wanted = found.filter { it.group in listOf("বাংলা", "হিন্দি", "ইংলিশ") }
             if (wanted.isNotEmpty()) found = wanted
         }
+        // Channels hidden by the viewer stay out, unless every channel would be gone.
+        val visible = found.filter { it.url !in hidden }
+        if (visible.isNotEmpty()) found = visible
         channels = found
         val last = prefs.getString(lastKey(), null)
-        index = channels.indexOfFirst { it.name == last }.coerceAtLeast(0)
+        val wantedUrl = intent.getStringExtra("channel")
+        val wanted = if (wantedUrl.isNullOrEmpty()) -1 else channels.indexOfFirst { it.url == wantedUrl }
+        index = if (wanted >= 0) wanted else channels.indexOfFirst { it.name == last }.coerceAtLeast(0)
+        rememberRecent(channels[index])
         fillList()
         startNativePlayer()
         playUrl(channels[index].url)
@@ -343,6 +364,7 @@ class LiveServerActivity : Activity() {
 
     // The list shrinks to the given channels. If the one being watched is gone, the first one plays.
     private fun applyList(good: List<LiveScanner.Channel>) {
+        previous = -1
         val current = channels.getOrNull(index)?.url
         channels = good
         val at = good.indexOfFirst { it.url == current }
@@ -481,10 +503,82 @@ class LiveServerActivity : Activity() {
         val added = favorites.add(channel.url)
         if (!added) favorites.remove(channel.url)
         prefs.edit().putString("fav_urls", favorites.joinToString("\n")).apply()
+        // Kept with its list, so that Home can show and open it.
+        if (added) saveEntries("fav_items", entryOf(channel), null, 60) else saveEntries("fav_items", null, channel.url, 60)
         val at = list.selectedItemPosition
         fillList()
         if (at >= 0) list.setSelection(at)
         notice(if (added) "★ ফেভারিটে যোগ হলো: ${channel.name}" else "ফেভারিট থেকে সরানো হলো: ${channel.name}", 3000)
+    }
+
+    // ---------------------------------------------------------------- Recent, favorites, hidden
+
+    private fun entryOf(channel: LiveScanner.Channel): JSONObject {
+        val flags = JSONObject()
+        for (name in flagNames) if (intent.getBooleanExtra(name, false)) flags.put(name, true)
+        return JSONObject().put("name", channel.name).put("url", channel.url).put("group", channel.group)
+            .put("src", address).put("srcName", serverName).put("flags", flags)
+    }
+
+    private fun saveEntries(key: String, add: JSONObject?, removeUrl: String?, limit: Int) {
+        val old = try { org.json.JSONArray(prefs.getString(key, "[]")) } catch (e: Exception) { org.json.JSONArray() }
+        val out = org.json.JSONArray()
+        if (add != null) out.put(add)
+        for (i in 0 until old.length()) {
+            val item = old.optJSONObject(i) ?: continue
+            val url = item.optString("url")
+            if (url == add?.optString("url") || url == removeUrl) continue
+            if (out.length() >= limit) break
+            out.put(item)
+        }
+        prefs.edit().putString(key, out.toString()).apply()
+    }
+
+    private fun rememberRecent(channel: LiveScanner.Channel) = saveEntries("recent_items", entryOf(channel), null, 12)
+
+    private fun goPrevious() {
+        val target = previous
+        if (target < 0 || target >= channels.size || target == index) {
+            notice("আগের কোনো চ্যানেল নেই", 2000)
+            return
+        }
+        play(target)
+    }
+
+    private fun channelMenu(position: Int) {
+        val channel = channels.getOrNull(position) ?: return
+        val isFavorite = favorites.contains(channel.url)
+        val options = arrayListOf(if (isFavorite) "★ ফেভারিট থেকে সরান" else "★ ফেভারিটে যোগ করুন", "চ্যানেলটি লুকান")
+        if (hidden.isNotEmpty()) options.add("লুকানো ${hidden.size}টি চ্যানেল ফেরত আনুন")
+        android.app.AlertDialog.Builder(this)
+            .setTitle(channel.name)
+            .setItems(options.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> toggleFavorite(position)
+                    1 -> hideChannel(position)
+                    2 -> {
+                        hidden.clear()
+                        prefs.edit().putString("hidden_urls", "").apply()
+                        notice("লুকানো চ্যানেল ফেরত আসবে পরের বার তালিকা খুললে", 4000)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun hideChannel(position: Int) {
+        val channel = channels.getOrNull(position) ?: return
+        if (channels.size <= 1) return
+        hidden.add(channel.url)
+        prefs.edit().putString("hidden_urls", hidden.joinToString("\n")).apply()
+        val current = channels.getOrNull(index)?.url
+        channels = channels.filter { it.url != channel.url }
+        previous = -1
+        val at = channels.indexOfFirst { it.url == current }
+        index = if (at >= 0) at else position.coerceAtMost(channels.size - 1)
+        fillList()
+        if (at < 0) play(index)
+        notice("লুকানো হলো: ${channel.name}   •   চ্যানেলে OK ধরে রাখলে ফেরত আনা যায়", 4000)
     }
 
     private fun showList() {
@@ -507,9 +601,12 @@ class LiveServerActivity : Activity() {
 
     private fun play(position: Int) {
         val channel = channels.getOrNull(position) ?: return
+        if (position != index) previous = index
         index = position
+        shownHeight = 0
         selectedAt = SystemClock.uptimeMillis()
         prefs.edit().putString(lastKey(), channel.name).apply()
+        rememberRecent(channel)
         playUrl(channel.url)
         announce()
     }
@@ -527,6 +624,14 @@ class LiveServerActivity : Activity() {
             val player = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
             surface?.let { player.setVideoSurfaceView(it) }
             player.addListener(object : Player.Listener {
+                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                    // The picture size is known once the channel starts: the bar shows it once.
+                    if (videoSize.height > 0 && shownHeight == 0) {
+                        shownHeight = videoSize.height
+                        handler.post { if (!isFinishing && !isDestroyed && channels.isNotEmpty()) announce() }
+                    }
+                }
+
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     attachBoost(audioSessionId)
                 }
@@ -758,7 +863,13 @@ class LiveServerActivity : Activity() {
 
     private fun announce() {
         autoRefreshedFor = ""
-        notice("${index + 1}/${channels.size}  ${channels[index].name}   •   ◀ লিস্ট   •   ▶ রিফ্রেশ   •   OK ধরুন: ☀", 3500)
+        val channel = channels[index]
+        val quality = if (shownHeight > 0) "   •   ${shownHeight}p" else ""
+        val star = if (favorites.contains(channel.url)) "★ " else ""
+        val clock = java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(java.util.Date())
+        notice("${index + 1}/${channels.size}   $star${channel.name}\n" +
+            "$serverName   •   ${channel.group}$quality   •   $clock\n" +
+            "▲▼ চ্যানেল  •  ◀ লিস্ট  •  ▶ রিফ্রেশ  •  OK ধরুন: ☀  •  0: আগের চ্যানেল  •  লিস্টে OK ধরুন: ★ / লুকান", 4000)
     }
 
     private fun notice(text: String, millis: Long) {
@@ -850,6 +961,14 @@ class LiveServerActivity : Activity() {
                     if (nativeOn && player != null) player.playWhenReady = !player.playWhenReady
                     else web?.evaluateJavascript("window.liveToggle && liveToggle()", null)
                 }
+                true
+            }
+            KeyEvent.KEYCODE_LAST_CHANNEL -> {
+                if (pressed) goPrevious()
+                true
+            }
+            KeyEvent.KEYCODE_INFO -> {
+                if (pressed && channels.isNotEmpty()) announce()
                 true
             }
             in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {
