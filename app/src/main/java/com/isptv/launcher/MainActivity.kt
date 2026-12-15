@@ -616,26 +616,31 @@ class MainActivity : Activity() {
         jatraRecoveredUrl = null
         exitImmersiveMode()
         val height = resources.configuration.screenHeightDp
-        k = Math.min(1f, Math.max(0.6f, height / 540f))
+        // A phone held upright gets a menu bar at the bottom and one column; a TV is always sideways.
+        val upright = hasTouch && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        requestedOrientation = if (hasTouch) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        k = if (upright) Math.min(1f, Math.max(0.6f, resources.configuration.screenWidthDp / 600f))
+            else Math.min(1f, Math.max(0.6f, height / 540f))
 
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (upright) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             setBackgroundColor(navy)
         }
 
         // Left menu.
         val rail = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = if (upright) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setBackgroundColor(Color.parseColor("#0F1A2E"))
-            setPadding(0, u(20), 0, u(8))
+            setPadding(0, u(if (upright) 4 else 20), 0, u(if (upright) 4 else 8))
         }
-        rail.addView(icon(R.drawable.ic_device_tv, 28, gold).apply {
+        if (!upright) rail.addView(icon(R.drawable.ic_device_tv, 28, gold).apply {
             (layoutParams as LinearLayout.LayoutParams).bottomMargin = u(12)
         })
         val main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(u(35), u(18), u(35), u(10))
+            setPadding(u(if (upright) 18 else 35), u(18), u(if (upright) 18 else 35), u(10))
             clipChildren = false
             clipToPadding = false
         }
@@ -662,8 +667,15 @@ class MainActivity : Activity() {
             maxLines = 2
         }
         focusable(weather, { chooseWeatherPlace() }, "#00000000", 8, 1f)
-        header.addView(weather, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            .apply { marginEnd = u(22) })
+        if (upright) {
+            // Upright, the weather goes under the dates so the header fits the width.
+            weather.gravity = Gravity.START
+            weather.setPadding(0, u(2), 0, 0)
+            titles.addView(weather)
+        } else {
+            header.addView(weather, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { marginEnd = u(22) })
+        }
         header.addView(TextClock(this).apply {
             format12Hour = "h:mm a"
             format24Hour = "HH:mm"
@@ -705,14 +717,16 @@ class MainActivity : Activity() {
         }
 
         // Recently watched next to the playlists, like the design; the playlists take the whole width when nothing was watched.
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val bottom = LinearLayout(this).apply { orientation = if (upright) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
+        fun part() = if (upright) LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            else LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         if (recent.size > 1) {
             val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             left.addView(sectionTitle(R.drawable.ic_history, "সম্প্রতি দেখা"))
             left.addView(tileRow(recent, 85).first)
-            bottom.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = u(20) })
+            bottom.addView(left, part().apply { if (!upright) marginEnd = u(20) })
         }
-        bottom.addView(buildLiveSection(), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bottom.addView(buildLiveSection(), part())
         main.addView(bottom)
 
         // One status line at the bottom.
@@ -727,7 +741,7 @@ class MainActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         status.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        status.addView(label("◀ মেনু  •  OK চালান  •  v2.33  •  ", sp(10f), muted))
+        status.addView(label(if (upright) "v2.34  •  " else "◀ মেনু  •  OK চালান  •  v2.34  •  ", sp(10f), muted))
         status.addView(label("Majed bin Mohsin", sp(10f), Color.parseColor("#D9B56B"), true))
         liveInfo = info
         main.addView(status)
@@ -742,7 +756,9 @@ class MainActivity : Activity() {
             item.addView(icon(res, 20, color))
             item.addView(label(text, sp(10f), color).apply { setPadding(0, u(3), 0, 0) })
             focusable(item, action, if (selected) "#1C2E4D" else "#0F1A2E", 9, 1f)
-            rail.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            if (upright) rail.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(u(2), 0, u(2), 0) })
+            else rail.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(u(8), u(5), u(8), 0) })
         }
         railItem(R.drawable.ic_home, "হোম", true) { hero.requestFocus() }
@@ -756,7 +772,6 @@ class MainActivity : Activity() {
         railItem(R.drawable.ic_list_details, "প্লেলিস্ট", false) { askPlaylist() }
         railItem(R.drawable.ic_settings, "তথ্য", false) { showAbout() }
 
-        root.addView(rail, LinearLayout.LayoutParams(u(76), LinearLayout.LayoutParams.MATCH_PARENT))
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
@@ -764,7 +779,13 @@ class MainActivity : Activity() {
             clipToPadding = false
             addView(main)
         }
-        root.addView(scroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        if (upright) {
+            root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            root.addView(rail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        } else {
+            root.addView(rail, LinearLayout.LayoutParams(u(76), LinearLayout.LayoutParams.MATCH_PARENT))
+            root.addView(scroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        }
         setContentView(root)
         // The remote starts on the last channel; the screen is laid out first so that the focus sticks.
         hero.post { hero.requestFocus() }
@@ -944,7 +965,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.33")
+            .setTitle("ISP TV 2.34")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1000,7 +1021,13 @@ class MainActivity : Activity() {
             tag = key
         }
         val plus = key == "mine"
-        tile.addView(icon(if (plus) R.drawable.ic_plus else if (key.startsWith("http")) R.drawable.ic_router else R.drawable.ic_list_details,
+        tile.addView(icon(when {
+                plus -> R.drawable.ic_plus
+                key == "rescan" -> R.drawable.ic_refresh
+                key == "report" -> R.drawable.ic_info_circle
+                key.startsWith("http") -> R.drawable.ic_router
+                else -> R.drawable.ic_list_details
+            },
             22, Color.parseColor(if (plus) "#F2C46B" else "#9FD3FF")))
         tile.addView(label(title, sp(11.5f), Color.WHITE).apply {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1014,8 +1041,10 @@ class MainActivity : Activity() {
     private fun showFound(servers: List<LiveScanner.Server>, status: String, canScan: Boolean) {
         val row = liveRow ?: return
         // A site without a live TV list the app can play is not shown.
-        val hidden = servers.count { it.channels == 0 }
-        val playable = servers.filter { it.channels > 0 }
+        // Paid platforms are never shown, also from results saved by older versions.
+        val allowed = servers.filter { !LiveScanner.isPlatform(it.name) && !LiveScanner.isPlatform(it.url) }
+        val hidden = allowed.count { it.channels == 0 }
+        val playable = allowed.filter { it.channels > 0 }
         liveTitle?.text = status + if (hidden > 0) "  •  $hidden টি লুকানো" else ""
         val focusedKey = row.findFocus()?.tag as? String
         row.removeAllViews()
@@ -1047,6 +1076,8 @@ class MainActivity : Activity() {
         add(liveCard("নিজের", if (prefs.getString("my_playlist", "").isNullOrEmpty()) "লিংক যোগ করুন" else "M3U", "mine") {
             askPlaylist()
         })
+        if (canScan) add(liveCard("আবার স্ক্যান", "সার্ভার খুঁজুন", "rescan") { startLiveScan(true) })
+        if (canScan) add(liveCard("বিবরণ", "স্ক্যানের ফল", "report") { showScanReport() })
         if (focusedKey != null) {
             for (i in 0 until row.childCount) {
                 if (row.getChildAt(i).tag == focusedKey) row.getChildAt(i).requestFocus()
@@ -1308,6 +1339,7 @@ class MainActivity : Activity() {
                 .putExtra("jatra", true), 77)
             return
         }
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         closePlayer()
         source = item
         lastStreamUrl = null
@@ -2193,6 +2225,12 @@ class MainActivity : Activity() {
             reloadOnStart = true
         }
         super.onStop()
+    }
+
+    // Turning a phone redraws Home for the new shape; a playing channel stays as it is.
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (webView == null) showHome()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

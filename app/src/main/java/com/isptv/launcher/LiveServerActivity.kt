@@ -9,6 +9,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.net.Uri
+import android.app.PictureInPictureParams
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.Build
+import android.util.Rational
 import android.view.Gravity
 import android.view.SurfaceView
 import android.view.KeyEvent
@@ -94,6 +99,8 @@ class LiveServerActivity : Activity() {
     private var filter = ""
     private var previous = -1
     private var shownHeight = 0
+    // A channel goes to "recently watched" only once it really plays.
+    private var recentSaved = false
     private val hidden = HashSet<String>()
     // Extras that describe how this list was opened; kept with recent and favorite channels so Home can reopen them.
     private val flagNames = listOf("check", "sections", "smooth", "languages", "jatra", "fallback", "groups")
@@ -103,6 +110,10 @@ class LiveServerActivity : Activity() {
     private var pageShown = false
     private var resolveId = 0
     private var surface: SurfaceView? = null
+    private var rootView: LinearLayout? = null
+    private var rightView: LinearLayout? = null
+    private var inPip = false
+    private var downInVideo = false
     private lateinit var list: ListView
     private lateinit var message: TextView
 
@@ -113,6 +124,7 @@ class LiveServerActivity : Activity() {
             if (nativeOn) {
                 val state = nativeStatus()
                 showState(state)
+                if (state == "playing") markPlaying()
                 val now = SystemClock.uptimeMillis()
                 if (state == "playing" || state == "paused") stallSince = 0L else if (stallSince == 0L) stallSince = now
                 val url = channels.getOrNull(index)?.url
@@ -125,7 +137,11 @@ class LiveServerActivity : Activity() {
                 }
                 return
             }
-            web?.evaluateJavascript("window.liveStatus ? liveStatus() : 'loading'") { showState(it.orEmpty().trim('"')) }
+            web?.evaluateJavascript("window.liveStatus ? liveStatus() : 'loading'") {
+                val state = it.orEmpty().trim('"')
+                showState(state)
+                if (state == "playing") markPlaying()
+            }
         }
     }
 
@@ -134,6 +150,8 @@ class LiveServerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // A TV stays sideways; a phone may be held upright too.
+        requestedOrientation = if (hasTouch) ActivityInfo.SCREEN_ORIENTATION_FULL_USER else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         address = intent.getStringExtra("url").orEmpty()
         serverName = intent.getStringExtra("name").orEmpty()
         jatra = intent.getBooleanExtra("jatra", false)
@@ -178,6 +196,7 @@ class LiveServerActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.BLACK)
         }
+        rootView = row
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
             val buttons = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -198,8 +217,16 @@ class LiveServerActivity : Activity() {
             add("↺") { goPrevious() }
             add("▲") { step(1) }
             add("▼") { step(-1) }
+            if (hasTouch) {
+                // Phone: turn the picture sideways (full screen) or upright, and play in a small window.
+                add("⛶") {
+                    requestedOrientation = if (portrait()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    handler.postDelayed({ if (!isFinishing) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER }, 4000)
+                }
+                if (Build.VERSION.SDK_INT >= 26) add("▣") { enterPip() }
+            }
             add("⌂") { finish() }
-            row.addView(buttons, LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT))
             buttonsView = buttons
         }
         list = ListView(this).apply {
@@ -227,9 +254,9 @@ class LiveServerActivity : Activity() {
                 code >= 0
             }
         }
-        row.addView(list, LinearLayout.LayoutParams(dp(260), LinearLayout.LayoutParams.MATCH_PARENT))
 
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        rightView = right
         val player = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
@@ -270,9 +297,87 @@ class LiveServerActivity : Activity() {
         frame.addView(message, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
         ).apply { setMargins(dp(16), 0, dp(16), dp(16)) })
-        row.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         web = player
+        arrange()
         setContentView(row)
+    }
+
+    private fun portrait() = hasTouch && resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+    // Landscape (TV, phone turned sideways): buttons, list, picture side by side.
+    // Phone upright: picture on top, buttons under it, the channel list below.
+    // Small window (picture in picture): only the picture.
+    private fun arrange() {
+        val root = rootView ?: return
+        val right = rightView ?: return
+        val buttons = buttonsView as? LinearLayout
+        for (view in listOf<View?>(buttons, list, right)) (view?.parent as? ViewGroup)?.removeView(view)
+        root.removeAllViews()
+        when {
+            inPip -> {
+                root.orientation = LinearLayout.VERTICAL
+                root.addView(right, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
+            }
+            portrait() -> {
+                root.orientation = LinearLayout.VERTICAL
+                val width = resources.displayMetrics.widthPixels
+                root.addView(right, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, width * 9 / 16))
+                if (buttons != null) {
+                    buttons.orientation = LinearLayout.HORIZONTAL
+                    buttons.setBackgroundColor(Color.parseColor("#0F1A2E"))
+                    for (i in 0 until buttons.childCount) {
+                        buttons.getChildAt(i).layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+                    }
+                    root.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+                }
+                if (channels.isNotEmpty()) {
+                    fillList()
+                    list.visibility = View.VISIBLE
+                }
+                root.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            }
+            else -> {
+                root.orientation = LinearLayout.HORIZONTAL
+                if (buttons != null) {
+                    buttons.orientation = LinearLayout.VERTICAL
+                    buttons.setBackgroundColor(Color.TRANSPARENT)
+                    for (i in 0 until buttons.childCount) {
+                        buttons.getChildAt(i).layoutParams = LinearLayout.LayoutParams(dp(48), dp(52))
+                    }
+                    root.addView(buttons, LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT))
+                }
+                if (hasTouch) list.visibility = View.GONE
+                root.addView(list, LinearLayout.LayoutParams(dp(260), LinearLayout.LayoutParams.MATCH_PARENT))
+                root.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        arrange()
+    }
+
+    // Phone: leaving with Home keeps the channel playing in a small window.
+    private fun enterPip() {
+        if (Build.VERSION.SDK_INT < 26 || !hasTouch || pageMode || channels.isEmpty()) return
+        try {
+            enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+        } catch (e: Exception) {
+            notice("এই ফোনে ছোট জানালায় চালানো যায় না", 3000)
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (nativeOn && exo?.playWhenReady == true) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
+        if (inPip) message.visibility = View.GONE
+        arrange()
     }
 
     // The server has no channel list that the app can read: its own page is shown.
@@ -303,11 +408,11 @@ class LiveServerActivity : Activity() {
         val visible = found.filter { it.url !in hidden }
         if (visible.isNotEmpty()) found = visible
         channels = found
+        if (portrait()) list.visibility = View.VISIBLE
         val last = prefs.getString(lastKey(), null)
         val wantedUrl = intent.getStringExtra("channel")
         val wanted = if (wantedUrl.isNullOrEmpty()) -1 else channels.indexOfFirst { it.url == wantedUrl }
         index = if (wanted >= 0) wanted else channels.indexOfFirst { it.name == last }.coerceAtLeast(0)
-        rememberRecent(channels[index])
         fillList()
         startNativePlayer()
         playUrl(channels[index].url)
@@ -536,6 +641,13 @@ class LiveServerActivity : Activity() {
 
     private fun rememberRecent(channel: LiveScanner.Channel) = saveEntries("recent_items", entryOf(channel), null, 12)
 
+    private fun markPlaying() {
+        if (recentSaved) return
+        val channel = channels.getOrNull(index) ?: return
+        recentSaved = true
+        rememberRecent(channel)
+    }
+
     private fun goPrevious() {
         val target = previous
         if (target < 0 || target >= channels.size || target == index) {
@@ -590,6 +702,10 @@ class LiveServerActivity : Activity() {
     }
 
     private fun hideList() {
+        if (portrait()) {
+            web?.requestFocus()
+            return
+        }
         list.visibility = View.GONE
         web?.requestFocus()
     }
@@ -604,9 +720,9 @@ class LiveServerActivity : Activity() {
         if (position != index) previous = index
         index = position
         shownHeight = 0
+        recentSaved = false
         selectedAt = SystemClock.uptimeMillis()
         prefs.edit().putString(lastKey(), channel.name).apply()
-        rememberRecent(channel)
         playUrl(channel.url)
         announce()
     }
@@ -749,7 +865,10 @@ class LiveServerActivity : Activity() {
 
     // Swipe up = next channel, down = previous. A swipe in the left quarter of the screen changes the brightness.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (!pageMode && channels.isNotEmpty() && list.visibility != View.VISIBLE) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) downInVideo = isInside(rightView, event.rawX, event.rawY)
+        // Upright, gestures work on the picture only; sideways, when the list is closed.
+        val gestures = if (portrait()) downInVideo else list.visibility != View.VISIBLE
+        if (!pageMode && channels.isNotEmpty() && gestures) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchStartX = event.rawX
@@ -879,6 +998,7 @@ class LiveServerActivity : Activity() {
     }
 
     private fun showState(status: String) {
+        if (inPip) return
         val waited = SystemClock.uptimeMillis() - selectedAt
         val text = when {
             status == "error" -> "এই চ্যানেলটি এই অ্যাপে চলছে না। ▲▼ = অন্য চ্যানেল"
@@ -924,7 +1044,7 @@ class LiveServerActivity : Activity() {
         }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (released) {
-                if (listOpen) hideList()
+                if (listOpen && !portrait()) hideList()
                 else if (pageMode && web?.canGoBack() == true) web?.goBack()
                 else finish()
             }
