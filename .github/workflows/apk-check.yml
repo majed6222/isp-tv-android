@@ -1,0 +1,37 @@
+name: Check APK
+
+# Started by hand: compares the signing certificate and package details of two built APKs.
+on:
+  workflow_dispatch:
+    inputs:
+      new_run:
+        description: "Run id of the new APK"
+        required: true
+      old_run:
+        description: "Run id of the older APK"
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download both APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ inputs.new_run }}" -R "$GITHUB_REPOSITORY" -n ISP-TV-release-APK -D new
+          gh run download "${{ inputs.old_run }}" -R "$GITHUB_REPOSITORY" -n ISP-TV-release-APK -D old
+          ls -la new old
+      - name: Compare
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          for d in old new; do
+            echo "== $d"
+            "$BT/apksigner" verify --verbose --print-certs "$d/app-release.apk" | grep -E "Verified|SHA-256|DN|Number of signers"
+            "$BT/aapt2" dump badging "$d/app-release.apk" | grep -E "^package|sdkVersion|targetSdk|native-code"
+            unzip -l "$d/app-release.apk" | tail -1
+          done
