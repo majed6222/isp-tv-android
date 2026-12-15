@@ -43,8 +43,8 @@ jobs:
             sleep 25
             adb exec-out screencap -p > home-empty.png
             adb shell am force-stop com.isptv.launcher
-            adb push .github/screenshot/isp_tv.xml /data/local/tmp/isp_tv.xml
-            adb shell run-as com.isptv.launcher sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/isp_tv.xml shared_prefs/isp_tv.xml'
+            adb shell "run-as com.isptv.launcher mkdir -p shared_prefs" || true
+            cat .github/screenshot/isp_tv.xml | adb shell "run-as com.isptv.launcher sh -c 'cat > shared_prefs/isp_tv.xml'" || true
             adb shell am start -n com.isptv.launcher/.MainActivity
             sleep 25
             adb exec-out screencap -p > home-filled.png
@@ -52,6 +52,7 @@ jobs:
             sleep 2
             adb exec-out screencap -p > home-menu-focus.png
       - name: Upload pictures
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: home-screenshots
