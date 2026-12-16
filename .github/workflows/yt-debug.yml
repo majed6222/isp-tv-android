@@ -1,0 +1,23 @@
+name: YouTube handles
+on: workflow_dispatch
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, sys, json
+          sys.path.insert(0, '.github/scripts')
+          import update_youtube as u
+          key = os.environ['YOUTUBE_API_KEY']
+          call = lambda m, **p: u.api(m, key, **p)
+          have = {e['channelId'] for e in json.load(open(u.LIST_FILE))}
+          for h in "@somoynews360 @channel24digital @dbcnewstv @EkattorTelevision @atnnewsltd @news24television90 @IndependentTelevision @JamunaTVbd @jamunatvplus @ekhontv @livedeshtv @ATNBanglanews @ChanneliNews @NTVDigitalLive @RtvNews @BanglaVisionNEWS @EkusheyETV @satvbd @BoishakhiTvNews @MaasrangaNewsbd @mytvbdNews @MohonaTvLtd @asiantelevisionbd @DeeptoNews @BanglaTVNewsOfficial @NagorikTVOfficial @ChannelNineGEC @GBLTVNews24 @AnandaTV24 @bijoytvlimited @ChannelSNews24 @BangladeshTelevision-BTV @DurontoTVBangla @GaanBanglaTV @GTVNewsupdate @TSportsbd @TSportsNews @TSportsBangladesh @TSportsLiveBangladesh @TSportsCricketBD @TSportsFootball ".split():
+              items = call('channels', part='snippet,statistics', forHandle=h).get('items', [])
+              if not items: print('HANDLE', h, '| none'); continue
+              i = items[0]
+              print('HANDLE', h, '|', i['id'], '|', i['snippet']['title'], '|', i['statistics'].get('subscriberCount'), '|', 'HAVE' if i['id'] in have else 'NEW', '|', 'live:', ','.join(u.live_page(i['id'])[:1]))
+          PY
