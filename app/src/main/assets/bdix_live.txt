@@ -149,3 +149,39 @@ https://www.citynet.live	Citynet Internet
 https://www.cmclbd.com	Chittagong Multi Channel Limited
 https://www.mojaloss.stream	Moja Loss
 https://www.rangdhanu.live	Rangdhanu Live
+# From sites.google.com/view/bdixftpserverlist/live-tv-servers (December 2026).
+http://ddn.oncast.me	DDN (CTGTV)
+http://172.20.1.1	DDN (CTGTV)
+http://103.136.200.246	AMRBD
+http://amrbd.com	AMRBD
+http://smartbox.digital	Chittagong Online (SmartBox)
+http://30.30.30.30	UNIX
+http://bokasoka.net:8080	Cogent Broadband (KhulnaFlix)
+http://172.27.27.27:8080	Cogent Broadband (KhulnaFlix)
+http://172.27.27.3	Stargate (StarflixBD)
+http://15.1.1.10	BDIPTV
+http://59.153.100.77	Dot Internet
+http://103.214.156.2	Satrong
+http://172.16.50.22	SAM Online (DhakaFlix)
+http://172.16.50.2	SAM Online (DhakaFlix)
+http://103.102.27.172	Link 71
+http://113.212.111.246	Movie Bazar
+http://103.113.224.68	Aftabnagar Online
+http://172.50.50.8	Dhaka Fiber Net
+http://172.27.27.85	KS Network
+http://103.150.6.2	Khulna
+http://khulna.bid	Khulna
+https://livebdix.com	Live BDIX TV
+https://tv.livebdix.com	Live BDIX TV
+http://khulnaplex.net/tv	Daulatpur Online (KhulnaPlex)
+http://175.41.46.16	
+http://103.84.253.5	
+http://103.77.188.2	
+http://11.11.11.11	
+http://103.138.183.6	
+http://103.85.196.10	
+http://172.16.29.28	
+http://10.233.233.12	
+http://tv.bdixsports.com	
+http://livetv.com.bd	
+http://durbinlive.com	
