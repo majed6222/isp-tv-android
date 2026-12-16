@@ -105,6 +105,9 @@ class LiveServerActivity : Activity() {
     private var shownHeight = 0
     // A channel goes to "recently watched" only once it really plays.
     private var recentSaved = false
+    // Only a channel that plays smoothly goes there: 20 seconds of play with no buffering after it started.
+    private var smoothSince = 0L
+    private var rebuffered = false
     private val hidden = HashSet<String>()
     // Extras that describe how this list was opened; kept with recent and favorite channels so Home can reopen them.
     private val flagNames = listOf("check", "sections", "smooth", "languages", "jatra", "fallback", "groups")
@@ -124,11 +127,14 @@ class LiveServerActivity : Activity() {
     private val watch = object : Runnable {
         override fun run() {
             handler.postDelayed(this, 2000)
+            // A channel in its website's own player: kept as watched once the page has been open a while.
+            // Its picture cannot be checked there, so it counts once it has stayed open for 30 seconds.
+            if (pageShown && !pageMode && channels.isNotEmpty() && SystemClock.uptimeMillis() - selectedAt > 30_000) markPlaying()
             if (pageMode || pageShown || channels.isEmpty()) return
             if (nativeOn) {
                 val state = nativeStatus()
                 showState(state)
-                if (state == "playing") markPlaying()
+                notePlayback(state)
                 val now = SystemClock.uptimeMillis()
                 if (state == "playing" || state == "paused") stallSince = 0L else if (stallSince == 0L) stallSince = now
                 val url = channels.getOrNull(index)?.url
@@ -144,7 +150,7 @@ class LiveServerActivity : Activity() {
             web?.evaluateJavascript("window.liveStatus ? liveStatus() : 'loading'") {
                 val state = it.orEmpty().trim('"')
                 showState(state)
-                if (state == "playing") markPlaying()
+                notePlayback(state)
             }
         }
     }
@@ -176,6 +182,12 @@ class LiveServerActivity : Activity() {
             return
         }
         notice("$serverName: চ্যানেল খোঁজা হচ্ছে…", 60_000)
+        // The programme guide comes alongside; the list shows it once it is here.
+        thread {
+            if (Epg.load(this) && !isFinishing && !isDestroyed) handler.post {
+                if (channels.isNotEmpty() && list.visibility == View.VISIBLE) fillList()
+            }
+        }
         thread {
             val found = if (jatra) LiveScanner.jatraChannels(address, browserAgent()) else LiveScanner.channelsOf(address)
             handler.post {
@@ -351,7 +363,8 @@ class LiveServerActivity : Activity() {
                     buttons.orientation = LinearLayout.VERTICAL
                     buttons.setBackgroundColor(Color.TRANSPARENT)
                     for (i in 0 until buttons.childCount) {
-                        buttons.getChildAt(i).layoutParams = LinearLayout.LayoutParams(dp(48), dp(52))
+                        // Shared out over the height, so that ☰ and ⌂ also fit on a phone held sideways.
+                        buttons.getChildAt(i).layoutParams = LinearLayout.LayoutParams(dp(48), 0, 1f)
                     }
                     root.addView(buttons, LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT))
                 }
@@ -516,7 +529,7 @@ class LiveServerActivity : Activity() {
                 else -> "অন্যান্য"
             }
         }
-        return all.map { LiveScanner.Channel(kind(it), it.name, it.url, it.logo) }
+        return all.map { LiveScanner.Channel(kind(it), it.name, it.url, it.logo, it.epgId) }
             .sortedBy { order.indexOf(it.group) }
     }
 
@@ -547,7 +560,9 @@ class LiveServerActivity : Activity() {
             rows.add("✕  \"$query\" — সার্চ মুছুন")
             map.add(-2)
         }
-        fun label(i: Int) = (if (favorites.contains(channels[i].url)) "★ " else "") + channels[i].name
+        // With the programme on now, where the guide has this channel.
+        fun label(i: Int) = (if (favorites.contains(channels[i].url)) "★ " else "") + channels[i].name +
+            (Epg.current(channels[i])?.let { "\n   ▶ ${it.title}" } ?: "")
         // -4 = the filter row: OK changes it.
         if (query.isEmpty()) {
             rows.add("▸ " + modeNames.withIndex().joinToString("   ") { (n, name) -> if (n == listMode) "[$name]" else name } + "   (OK চাপুন)")
@@ -677,6 +692,19 @@ class LiveServerActivity : Activity() {
 
     private fun rememberRecent(channel: LiveScanner.Channel) = saveEntries("recent_items", entryOf(channel), null, 12)
 
+    // Called with each status, every 2 seconds.
+    private fun notePlayback(state: String) {
+        val now = SystemClock.uptimeMillis()
+        when (state) {
+            "playing" -> {
+                if (smoothSince == 0L) smoothSince = now
+                if (!rebuffered && now - smoothSince >= 20_000) markPlaying()
+            }
+            // Waiting after the picture had started: this channel buffers.
+            "buffering", "loading" -> if (smoothSince != 0L) rebuffered = true
+        }
+    }
+
     private fun markPlaying() {
         if (recentSaved) return
         val channel = channels.getOrNull(index) ?: return
@@ -757,6 +785,8 @@ class LiveServerActivity : Activity() {
         index = position
         shownHeight = 0
         recentSaved = false
+        smoothSince = 0L
+        rebuffered = false
         selectedAt = SystemClock.uptimeMillis()
         prefs.edit().putString(lastKey(), channel.name).apply()
         playUrl(channel.url)
@@ -1024,7 +1054,11 @@ class LiveServerActivity : Activity() {
         val quality = "   •   LIVE • HLS" + if (shownHeight > 0) " • ${shownHeight}p" else ""
         val star = if (favorites.contains(channel.url)) "★ " else ""
         val clock = java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(java.util.Date())
-        notice("${index + 1}/${channels.size}   $star${channel.name}\n" +
+        val (now, next) = Epg.nowAndNext(channel)
+        val guide = if (now == null) "" else
+            "এখন চলছে: ${now.title}  (${Epg.time(now.start)}–${Epg.time(now.end)})" +
+                (next?.let { "   •   পরে: ${it.title}  ${Epg.time(it.start)}" } ?: "") + "\n"
+        notice("${index + 1}/${channels.size}   $star${channel.name}\n" + guide +
             "$serverName   •   ${channel.group}$quality   •   $clock\n" +
             "▲▼ চ্যানেল  •  ◀ লিস্ট  •  ▶ রিফ্রেশ  •  OK ধরুন: ☀  •  0: আগের চ্যানেল  •  লিস্টে OK ধরুন: ★ / লুকান", 4000)
     }

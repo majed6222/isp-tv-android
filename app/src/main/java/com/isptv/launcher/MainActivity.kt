@@ -89,6 +89,15 @@ class MainActivity : Activity() {
             web.evaluateJavascript(jatraHealthScript) { result ->
                 if (webView === web && (result == "\"ok\"" || result == "\"frame\"")) {
                     stopJatraWatch()
+                    // Kept as watched only if it is still playing half a minute later.
+                    val playing = jatraIndex
+                    handler.postDelayed({
+                        if (webView === web && source == Source.JATRAPALA && jatraIndex == playing) {
+                            web.evaluateJavascript(jatraHealthScript) { again ->
+                                if (webView === web && jatraIndex == playing && (again == "\"ok\"" || again == "\"frame\"")) rememberJatra()
+                            }
+                        }
+                    }, 30_000)
                     jatraDeadSince = 0L
                     jatraDeadSwitches = 0
                     jatraRecoveredUrl = null
@@ -132,6 +141,8 @@ class MainActivity : Activity() {
         "https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/bdix_live.txt"
     private var liveInfo: TextView? = null
     private var netView: TextView? = null
+    // Recent and favourite channels as Home last showed them; Home is drawn again when they change.
+    private var homeShown = ""
     private var liveTitle: TextView? = null
     private var liveRow: LinearLayout? = null
     private var scanRun = 0
@@ -626,6 +637,7 @@ class MainActivity : Activity() {
             else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         k = if (upright) Math.min(1f, Math.max(0.6f, resources.configuration.screenWidthDp / 600f))
             else Math.min(1f, Math.max(0.6f, height / 540f))
+        homeShown = savedChannels()
         if (upright) {
             showPhoneHome()
             return
@@ -645,13 +657,7 @@ class MainActivity : Activity() {
             setPadding(pad, u(14), pad, u(10))
         }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val nameLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val (brand, model) = deviceName()
-        if (brand.isNotEmpty()) nameLine.addView(label(brand.uppercase() + "  ", sp(19f), Color.parseColor("#E5484D"), true).apply {
-            letterSpacing = 0.12f
-        })
-        nameLine.addView(label(model, sp(19f), Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-        titles.addView(nameLine)
+        titles.addView(wordmark(sp(22f)))
         val dateLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val englishDate = label("", sp(11f), muted).apply { gravity = Gravity.START }
         val banglaDate = label("", sp(11f), muted).apply { gravity = Gravity.START }
@@ -659,6 +665,8 @@ class MainActivity : Activity() {
         dateLine.addView(label("  •  ", sp(11f), muted))
         dateLine.addView(banglaDate)
         titles.addView(dateLine)
+        header.addView(ImageView(this).apply { setImageResource(R.drawable.logo_mark) },
+            LinearLayout.LayoutParams(u(46), u(46)).apply { marginEnd = u(14) })
         header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val search = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -706,8 +714,11 @@ class MainActivity : Activity() {
                 setStroke(dp(1), Color.parseColor("#2A3B5A"))
             }
         }
-        chip.addView(label("ISP TV", sp(11f), gold, true))
-        chip.addView(label("  •  v2.35.1", sp(10f), soft))
+        val (brand, model) = deviceName()
+        chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
+        chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
+            .apply { maxLines = 1 })
+        chip.addView(label("  •  v2.36", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -789,7 +800,7 @@ class MainActivity : Activity() {
             if (target != null) target.requestFocus()
             else Toast.makeText(this, "এখনো ফেভারিট নেই। চ্যানেল লিস্টে OK চেপে ধরে রাখুন।", Toast.LENGTH_LONG).show()
         }
-        tab("প্লেলিস্ট", false) { liveRow?.getChildAt(0)?.requestFocus() ?: askPlaylist() }
+        tab("প্লেলিস্ট", false) { liveRow?.getChildAt(0)?.requestFocus() ?: askPlaylist(null) }
         tab("সেটিংস", false) { showAbout() }
 
         fun line() = View(this).apply { setBackgroundColor(Color.parseColor("#1C2A44")) }
@@ -818,6 +829,18 @@ class MainActivity : Activity() {
         // Posted so that webView is already cleared when it runs.
         homeHandler.post(homeTick)
         startLiveScan(false)
+    }
+
+    // "ISP" in white and "TV" in gold, the app's name next to its mark.
+    private fun wordmark(size: Float): TextView = TextView(this).apply {
+        val text = android.text.SpannableString("ISP TV")
+        text.setSpan(android.text.style.ForegroundColorSpan(gold), 4, 6, 0)
+        this.text = text
+        textSize = size
+        typeface = Typeface.DEFAULT_BOLD
+        letterSpacing = 0.04f
+        setTextColor(Color.WHITE)
+        includeFontPadding = false
     }
 
     // The TV's maker and model, e.g. ("Singer", "43GU5000TV").
@@ -1194,7 +1217,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.35.1")
+            .setTitle("ISP TV 2.36")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1310,7 +1333,11 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(label("ISP TV", 24f, gold, true).apply { gravity = Gravity.START })
+        val brandRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        brandRow.addView(ImageView(this).apply { setImageResource(R.drawable.logo_mark) },
+            LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
+        brandRow.addView(wordmark(24f))
+        titles.addView(brandRow)
         val englishDate = label("", 12f, muted).apply { gravity = Gravity.START }
         val banglaDate = label("", 11f, muted).apply { gravity = Gravity.START; visibility = View.GONE }
         val weather = label("", 12f, muted).apply { gravity = Gravity.START }
@@ -1423,7 +1450,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.35.1  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.36  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -1594,12 +1621,109 @@ class MainActivity : Activity() {
 
     private class Entry(val title: String, val sub: String, val key: String, val action: () -> Unit)
 
+    // The last cards shown, so that they can be drawn again after one is moved, added or removed.
+    private var lastFound: Triple<List<LiveScanner.Server>, String, Boolean>? = null
+
+    // ---------------------------------------------------------------- The viewer's own playlists
+
+    private class MyList(val name: String, val url: String)
+
+    private fun myLists(): List<MyList> {
+        val array = try { JSONArray(prefs.getString("my_playlists", "[]")) } catch (e: Exception) { JSONArray() }
+        val out = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            .map { MyList(it.optString("name"), it.optString("url")) }.filter { it.url.startsWith("http") }.toMutableList()
+        // The single link kept by older versions becomes the first card.
+        val old = prefs.getString("my_playlist", "").orEmpty()
+        if (old.startsWith("http") && out.none { it.url == old }) {
+            out.add(0, MyList("নিজের প্লেলিস্ট", old))
+            saveMyLists(out)
+        }
+        if (old.isNotEmpty()) prefs.edit().remove("my_playlist").apply()
+        return out
+    }
+
+    private fun saveMyLists(lists: List<MyList>) {
+        val array = JSONArray()
+        for (list in lists) array.put(JSONObject().put("name", list.name).put("url", list.url))
+        prefs.edit().putString("my_playlists", array.toString()).apply()
+    }
+
+    private fun openMyList(list: MyList) {
+        startActivity(Intent(this, LiveServerActivity::class.java)
+            .putExtra("url", list.url).putExtra("name", list.name)
+            .putExtra("check", true).putExtra("sections", true))
+    }
+
+    private fun redrawCards() {
+        val last = lastFound ?: return
+        showFound(last.first, last.second, last.third)
+    }
+
+    // ---------------------------------------------------------------- Card order
+
+    // The order the viewer chose; cards not in it (new ones) follow in their usual order.
+    private fun cardOrder(): List<String> =
+        prefs.getString("card_order", "").orEmpty().split("\n").filter { it.isNotEmpty() }
+
+    private fun moveCard(key: String, keys: List<String>, step: Int) {
+        val list = keys.toMutableList()
+        val from = list.indexOf(key)
+        if (from < 0) return
+        val to = when (step) {
+            Int.MIN_VALUE -> 0
+            Int.MAX_VALUE -> list.size - 1
+            else -> (from + step).coerceIn(0, list.size - 1)
+        }
+        if (to == from) return
+        list.removeAt(from)
+        list.add(to, key)
+        // Keys of cards not shown now (another network's servers) keep their place at the end.
+        val rest = cardOrder().filter { it !in list }
+        prefs.edit().putString("card_order", (list + rest).joinToString("\n")).apply()
+        redrawCards()
+    }
+
+    // Held OK on the remote, or a long touch: move the card, and for the viewer's own lists rename or remove.
+    private fun cardMenu(item: Entry, keys: List<String>) {
+        val mine = myLists().firstOrNull { "my:" + it.url == item.key }
+        val actions = ArrayList<Pair<String, () -> Unit>>()
+        val at = keys.indexOf(item.key)
+        if (at > 0) {
+            actions.add("◀  এক ঘর আগে" to { moveCard(item.key, keys, -1) })
+            actions.add("⏮  সবার আগে" to { moveCard(item.key, keys, Int.MIN_VALUE) })
+        }
+        if (at in 0 until keys.size - 1) {
+            actions.add("▶  এক ঘর পরে" to { moveCard(item.key, keys, 1) })
+            actions.add("⏭  সবার শেষে" to { moveCard(item.key, keys, Int.MAX_VALUE) })
+        }
+        if (mine != null) {
+            actions.add("✎  নাম বা লিংক বদলান" to { askPlaylist(mine) })
+            actions.add("🗑  মুছে ফেলুন" to {
+                AlertDialog.Builder(this)
+                    .setTitle("\"${mine.name}\" মুছবেন?")
+                    .setPositiveButton("মুছুন") { _, _ ->
+                        saveMyLists(myLists().filter { it.url != mine.url })
+                        redrawCards()
+                    }
+                    .setNegativeButton("না", null)
+                    .show()
+            })
+        }
+        if (actions.isEmpty()) return
+        AlertDialog.Builder(this)
+            .setTitle(item.title)
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .setNegativeButton("বাতিল", null)
+            .show()
+    }
+
     private fun showFound(servers: List<LiveScanner.Server>, status: String, canScan: Boolean) {
+        lastFound = Triple(servers, status, canScan)
         // Paid platforms are never shown, also from results saved by older versions.
         val allowed = servers.filter { !LiveScanner.isPlatform(it.name) && !LiveScanner.isPlatform(it.url) }
         val hidden = allowed.count { it.channels == 0 }
         val playable = allowed.filter { it.channels > 0 }
-        liveTitle?.text = status + if (hidden > 0) "  •  $hidden টি লুকানো" else ""
+        liveTitle?.text = status + (if (hidden > 0) "  •  $hidden টি লুকানো" else "") + "  •  কার্ড সাজাতে চেপে ধরুন"
         val items = ArrayList<Entry>()
         for (server in playable) {
             items.add(Entry(server.name, "${server.channels} চ্যানেল • এই নেটওয়ার্ক", server.url) {
@@ -1607,7 +1731,13 @@ class MainActivity : Activity() {
             })
         }
         for (list in playlists()) items.add(Entry(list.name, list.sub, list.key) { openPlaylist(list) })
-        items.add(Entry("নিজের", if (prefs.getString("my_playlist", "").isNullOrEmpty()) "লিংক যোগ করুন" else "M3U", "mine") { askPlaylist() })
+        for (list in myLists()) items.add(Entry(list.name, "নিজের লিস্ট", "my:" + list.url) { openMyList(list) })
+        // Arranged as the viewer chose; adding a link, scanning and the report stay at the end.
+        val order = cardOrder()
+        val natural = items.map { it.key }
+        items.sortBy { item -> order.indexOf(item.key).let { if (it >= 0) it else order.size + natural.indexOf(item.key) } }
+        val keys = items.map { it.key }
+        items.add(Entry("লিংক যোগ করুন", "নিজের M3U প্লেলিস্ট", "mine") { askPlaylist(null) })
         if (canScan) items.add(Entry("আবার স্ক্যান", "সার্ভার খুঁজুন", "rescan") { startLiveScan(true) })
         if (canScan) items.add(Entry("বিবরণ", "স্ক্যানের ফল", "report") { showScanReport() })
 
@@ -1620,7 +1750,9 @@ class MainActivity : Activity() {
                     line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     grid.addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(58)).apply { bottomMargin = dp(10) })
                 }
-                line?.addView(phoneCard(item), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                val card = phoneCard(item)
+                if (item.key in keys) card.setOnLongClickListener { cardMenu(item, keys); true }
+                line?.addView(card, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                     .apply { if (n % 2 == 0) marginEnd = dp(10) })
             }
             if (items.size % 2 == 1) line?.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -1630,7 +1762,9 @@ class MainActivity : Activity() {
         val focusedKey = row.findFocus()?.tag as? String
         row.removeAllViews()
         for (item in items) {
-            row.addView(liveCard(item.title, item.sub, item.key, item.action), LinearLayout.LayoutParams(u(118), u(74)).apply { marginEnd = u(12) })
+            val card = liveCard(item.title, item.sub, item.key, item.action)
+            if (item.key in keys) card.setOnLongClickListener { cardMenu(item, keys); true }
+            row.addView(card, LinearLayout.LayoutParams(u(118), u(74)).apply { marginEnd = u(12) })
         }
         if (focusedKey != null) {
             for (i in 0 until row.childCount) {
@@ -1639,28 +1773,47 @@ class MainActivity : Activity() {
         }
     }
 
-    // A playlist address of the viewer's own: kept, then played like the public lists.
-    private fun askPlaylist() {
-        val box = android.widget.EditText(this).apply {
+    // Adds one of the viewer's own playlists as a card of its own, or changes one (editing not null).
+    private fun askPlaylist(editing: MyList?) {
+        val pad = dp(20)
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, dp(8), pad, 0) }
+        val name = android.widget.EditText(this).apply {
+            setSingleLine()
+            hint = "নাম (যেমন: আমার বাংলা চ্যানেল)"
+            setText(editing?.name.orEmpty())
+        }
+        val link = android.widget.EditText(this).apply {
             setSingleLine()
             hint = "https://…/playlist.m3u"
-            setText(prefs.getString("my_playlist", ""))
-            setSelection(text.length)
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setText(editing?.url.orEmpty())
         }
+        form.addView(name)
+        form.addView(link)
         AlertDialog.Builder(this)
-            .setTitle("নিজের প্লেলিস্ট (M3U লিংক)")
-            .setView(box)
-            .setPositiveButton("চালান") { _, _ ->
-                val url = box.text.toString().trim()
+            .setTitle(if (editing == null) "নিজের প্লেলিস্ট যোগ করুন" else "প্লেলিস্ট বদলান")
+            .setView(form)
+            .setPositiveButton(if (editing == null) "যোগ করে চালান" else "রাখুন") { _, _ ->
+                val url = link.text.toString().trim()
                 if (!(url.startsWith("http://") || url.startsWith("https://"))) {
                     Toast.makeText(this, "লিংক http:// বা https:// দিয়ে শুরু হতে হবে", Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
-                prefs.edit().putString("my_playlist", url).apply()
-                startActivity(Intent(this, LiveServerActivity::class.java)
-                    .putExtra("url", url).putExtra("name", "নিজের প্লেলিস্ট")
-                    .putExtra("check", true).putExtra("sections", true))
-                startLiveScan(false)
+                val lists = myLists().toMutableList()
+                val title = name.text.toString().trim().ifEmpty {
+                    android.net.Uri.parse(url).lastPathSegment?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "নিজের প্লেলিস্ট ${lists.size + 1}"
+                }
+                val list = MyList(title, url)
+                val at = lists.indexOfFirst { it.url == (editing?.url ?: url) }
+                if (at >= 0) lists[at] = list else lists.add(list)
+                saveMyLists(lists)
+                // A changed link keeps the card's place.
+                if (editing != null && editing.url != url) {
+                    prefs.edit().putString("card_order", cardOrder().map { if (it == "my:" + editing.url) "my:$url" else it }
+                        .joinToString("\n")).apply()
+                }
+                redrawCards()
+                if (editing == null) openMyList(list)
             }
             .setNegativeButton("বাতিল", null)
             .show()
@@ -2215,6 +2368,24 @@ class MainActivity : Activity() {
             webView?.requestFocus()
             showStatus("চ্যানেল তালিকা শনাক্ত হয়নি। Menu বা ⓘ চেপে পেজের তথ্য কপি করুন।", 8000)
         })
+    }
+
+    // A Jatrapala channel playing in the website's player goes to "recently watched" too,
+    // kept like the native player keeps it, so that Home opens it again.
+    private fun rememberJatra() {
+        val (url, name) = jatraChannels.getOrNull(jatraIndex) ?: return
+        val entry = JSONObject().put("name", name.ifBlank { "Jatrapala" }).put("url", url).put("group", "Live TV")
+            .put("logo", "").put("res", 0).put("src", "http://jatrapala.com/live-tv.html").put("srcName", "Jatrapala Live TV")
+            .put("flags", JSONObject().put("jatra", true))
+        val old = try { JSONArray(prefs.getString("recent_items", "[]")) } catch (e: Exception) { JSONArray() }
+        if (old.optJSONObject(0)?.optString("url") == url) return
+        val out = JSONArray().put(entry)
+        for (i in 0 until old.length()) {
+            val item = old.optJSONObject(i) ?: continue
+            if (item.optString("url") == url || out.length() >= 12) continue
+            out.put(item)
+        }
+        prefs.edit().putString("recent_items", out.toString()).apply()
     }
 
     private fun stopJatraWatch() {
@@ -2778,10 +2949,14 @@ class MainActivity : Activity() {
             closePlayer()
             showHome()
         } else if (webView == null) {
+            // Back from a channel list: Home shows the channels just watched.
+            if (savedChannels() != homeShown) showHome()
             homeHandler.removeCallbacks(homeTick)
             homeHandler.post(homeTick)
         }
     }
+
+    private fun savedChannels() = prefs.getString("recent_items", "") + "|" + prefs.getString("fav_items", "")
 
     // Stop the stream in the background.
     override fun onStop() {
