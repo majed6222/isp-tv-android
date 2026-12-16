@@ -1,0 +1,29 @@
+name: EPG look
+on: workflow_dispatch
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import gzip, io, json, re, urllib.request
+          def get(u):
+              r = urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'})
+              d = urllib.request.urlopen(r, timeout=60).read()
+              if d[:2] == b'\x1f\x8b': d = gzip.decompress(d)
+              return d.decode('utf-8', 'replace')
+          try:
+              for x in json.loads(get('https://api.github.com/repos/globetvapp/epg/contents/Bangladesh')): print('GLOBE BD', x['name'], x['size'], x['download_url'])
+              for x in json.loads(get('https://api.github.com/repos/globetvapp/epg/contents/India')): print('GLOBE IN', x['name'], x['size'], x['download_url'])
+          except Exception as e: print('GLOBE fail', e)
+          for u in ['https://rokon-iptv.pages.dev/epg.xml.gz', 'https://epg.pw/xmltv/epg_BD.xml', 'https://epg.pw/xmltv/epg_IN.xml',
+                    'https://raw.githubusercontent.com/globetvapp/epg/main/Bangladesh/bangladesh1.xml']:
+              try:
+                  t = get(u)
+              except Exception as e:
+                  print('SRC', u, 'fail', e); continue
+              chans = re.findall(r'<channel id="([^"]*)">\s*<display-name[^>]*>([^<]*)', t)
+              progs = re.findall(r'<programme start="(\d{12})[^"]*" stop="(\d{12})[^"]*" channel="([^"]*)"', t)
+              print('SRC', u, 'size', len(t), 'channels', len(chans), 'programmes', len(progs), 'range', min(p[0] for p in progs) if progs else '-', max(p[1] for p in progs) if progs else '-')
+              print('   ', '; '.join(n for _, n in chans[:400]))
+          PY
