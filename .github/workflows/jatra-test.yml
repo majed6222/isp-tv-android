@@ -16,7 +16,8 @@ jobs:
         with:
           gradle-version: "8.9"
       - run: gradle :app:assembleDebug
-      - run: curl -s -o /dev/null -w "jatrapala from runner: %{http_code}\n" http://jatrapala.com/live-tv.html || true
+      - run: |
+          curl -s -o /dev/null -w "jatrapala from runner %{http_code}\n" http://jatrapala.com/live-tv.html || true
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
