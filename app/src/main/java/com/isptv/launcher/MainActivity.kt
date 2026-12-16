@@ -560,9 +560,16 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Config.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Always start on Home. Choosing a source opens its channel directly.
         showHome()
+        // The newest settings from GitHub, then a message from there if there is a new one.
+        thread {
+            Config.refresh(this)
+            homeHandler.post { if (!isFinishing) showNotice() }
+        }
+        Updater.check(this)
     }
 
     // ---------------------------------------------------------------- Helpers
@@ -718,7 +725,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.36", sp(10f), soft))
+        chip.addView(label("  •  v2.37", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1217,11 +1224,11 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.36")
+            .setTitle("ISP TV 2.37")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
-            .setPositiveButton("ঠিক আছে", null)
+            .setPositiveButton("নতুন ভার্সন দেখুন") { _, _ -> Updater.check(this, true) }
             .setNeutralButton("স্ক্যানের বিবরণ") { _, _ -> showScanReport() }
             .setNegativeButton("আবহাওয়ার জায়গা") { _, _ -> chooseWeatherPlace() }
             .show()
@@ -1450,7 +1457,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.36  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.37  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -1603,6 +1610,14 @@ class MainActivity : Activity() {
         return parse(prefs.getString("playlists_json", null)).ifEmpty {
             parse(assets.open("playlists.json").bufferedReader().use { it.readText() })
         }
+    }
+
+    // A message written in config.json ("notice") is shown once on every TV and phone.
+    private fun showNotice() {
+        val notice = Config.text("notice", "")
+        if (notice.isEmpty() || prefs.getString("notice_seen", "") == notice) return
+        prefs.edit().putString("notice_seen", notice).apply()
+        AlertDialog.Builder(this).setTitle("ISP TV").setMessage(notice).setPositiveButton("ঠিক আছে", null).show()
     }
 
     private fun refreshPlaylists() {
@@ -2386,6 +2401,7 @@ class MainActivity : Activity() {
             out.put(item)
         }
         prefs.edit().putString("recent_items", out.toString()).apply()
+        showStatus("✓ $name সম্প্রতি দেখায় রাখা হলো", 2500)
     }
 
     private fun stopJatraWatch() {

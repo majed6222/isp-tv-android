@@ -1,0 +1,15 @@
+{
+  "about": "Settings the app reads from GitHub on every start. A change here reaches every TV and phone without a new APK. Patterns are Java regular expressions.",
+  "paidWords": "bioscope|toffee|binge|chorki|hoichoi|aynaott|ayna\\.tv|tapmad|rtvplus|iscreen|deeptoplay|sonyliv|hotstar|jiocinema|zee5|tsports\\.com|gpcdn\\.net|jiotv|tataplay|tatasky|tata sky|akash ?go",
+  "accountLink": "/(live|movie|series)/[^/]+/[^/]+/\\d+(\\.\\w+)?$|([0-9a-f]{2}[:-]){5}[0-9a-f]{2}",
+  "jatra": {
+    "listPattern": "product-title[^>]*>\\s*<a[^>]+href=[\"']([^\"']+)[\"'][^>]*>([^<]+)</a>",
+    "pagePath": "^/live-tv/[^/]+\\.html$",
+    "sourcePattern": "\"source\"\\s*:\\s*\"([^\"]+)\""
+  },
+  "recent": {
+    "smoothSeconds": 20,
+    "graceSeconds": 6
+  },
+  "notice": ""
+}

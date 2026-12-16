@@ -159,6 +159,7 @@ class LiveServerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Config.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // A TV stays sideways; a phone may be held upright too.
         requestedOrientation = if (hasTouch) ActivityInfo.SCREEN_ORIENTATION_FULL_USER else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -698,10 +699,11 @@ class LiveServerActivity : Activity() {
         when (state) {
             "playing" -> {
                 if (smoothSince == 0L) smoothSince = now
-                if (!rebuffered && now - smoothSince >= 20_000) markPlaying()
+                if (!rebuffered && now - smoothSince >= Config.number("recent.smoothSeconds", 20) * 1000L) markPlaying()
             }
-            // Waiting after the picture had started: this channel buffers.
-            "buffering", "loading" -> if (smoothSince != 0L) rebuffered = true
+            // Waiting again once the picture has run for a few seconds: this channel buffers.
+            // A short wait right at the start is normal for internet streams such as Jatrapala's.
+            "buffering", "loading" -> if (smoothSince != 0L && now - smoothSince > Config.number("recent.graceSeconds", 6) * 1000L) rebuffered = true
         }
     }
 
@@ -710,6 +712,7 @@ class LiveServerActivity : Activity() {
         val channel = channels.getOrNull(index) ?: return
         recentSaved = true
         rememberRecent(channel)
+        notice("✓ ${channel.name} সম্প্রতি দেখায় রাখা হলো", 2500)
     }
 
     private fun goPrevious() {
@@ -1010,7 +1013,10 @@ class LiveServerActivity : Activity() {
         nativeOn = true
         web?.visibility = View.GONE
         surface?.visibility = View.VISIBLE
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+        // A DASH address is named as such, in case its ending does not show it.
+        val item = MediaItem.Builder().setUri(Uri.parse(url))
+        if (LiveScanner.isDash(url)) item.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+        player.setMediaItem(item.build())
         player.prepare()
         player.playWhenReady = true
     }

@@ -5,6 +5,10 @@ on:
   push:
     branches: [ "main" ]
 
+# Releases: the app looks there for a newer version and offers to install it.
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -43,3 +47,15 @@ jobs:
           name: ISP-TV-release-APK
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+      - name: Publish as a GitHub release (the app offers it as an update)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          CODE=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)
+          cp app/build/outputs/apk/release/app-release.apk "ISP-TV-$VERSION.apk"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "ISP-TV-$VERSION.apk" --clobber
+          else
+            gh release create "v$VERSION" "ISP-TV-$VERSION.apk" --title "ISP TV $VERSION" --notes "versionCode $CODE" --latest
+          fi

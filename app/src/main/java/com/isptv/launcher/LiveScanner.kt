@@ -35,9 +35,10 @@ object LiveScanner {
 
     private val liveHint = Regex("channel_logo|/api/channels|LiveTV|live tv|live-tv|iptv|video\\.m3u8|videojs|hls\\.js|\\.m3u[\"'\\s?]", RegexOption.IGNORE_CASE)
     // Paid or app-only streaming platforms: never shown.
-    private val platform = Regex("bioscope|toffee|binge|chorki|hoichoi|aynaott|ayna\\.tv|tapmad|rtvplus|iscreen|deeptoplay|sonyliv|hotstar|jiocinema|zee5|tsports\\.com|gpcdn\\.net|jiotv|tataplay|tatasky|tata sky|akash ?go", RegexOption.IGNORE_CASE)
+    // The list itself is kept in config.json on GitHub, so that it can grow without a new APK.
+    private val platform get() = Config.regex("paidWords", "bioscope|toffee|binge|chorki|hoichoi|aynaott|ayna\\.tv|tapmad|rtvplus|iscreen|deeptoplay|sonyliv|hotstar|jiocinema|zee5|tsports\\.com|gpcdn\\.net|jiotv|tataplay|tatasky|tata sky|akash ?go")
     // A link that carries someone's IPTV account (user name and password in the path) or a box's MAC address.
-    private val accountLink = Regex("/(live|movie|series)/[^/]+/[^/]+/\\d+(\\.\\w+)?$|([0-9a-f]{2}[:-]){5}[0-9a-f]{2}", RegexOption.IGNORE_CASE)
+    private val accountLink get() = Config.regex("accountLink", "/(live|movie|series)/[^/]+/[^/]+/\\d+(\\.\\w+)?$|([0-9a-f]{2}[:-]){5}[0-9a-f]{2}")
     private val webPorts = listOf(80, 8080, 8000)
 
     fun isPlatform(text: String) = platform.containsMatchIn(text)
@@ -410,8 +411,12 @@ object LiveScanner {
     fun alive(url: String): Boolean {
         val reply = fetch(url, 3000, 4000, 4000) ?: return false
         if (reply.status != 200) return false
+        if (isDash(url)) return reply.text.contains("<MPD")
         return !url.contains(".m3u8", ignoreCase = true) || reply.text.trimStart().startsWith("#EXTM3U")
     }
+
+    /** A DASH stream (.mpd), played like an .m3u8 one. */
+    fun isDash(url: String) = Regex("\\.mpd($|[?#])", RegexOption.IGNORE_CASE).containsMatchIn(url)
 
     /**
      * Speed check of a live stream: one video piece of it is downloaded and timed.
@@ -420,6 +425,13 @@ object LiveScanner {
      */
     fun smooth(url: String): Boolean {
         try {
+            // DASH: the stream description has to arrive within 1.5 seconds; its pieces are not timed.
+            if (isDash(url)) {
+                val start = System.nanoTime()
+                val reply = fetch(url, 3000, 4000, 2_000_000) ?: return false
+                return reply.status == 200 && reply.text.contains("<MPD") && !reply.text.contains("ContentProtection") &&
+                    (System.nanoTime() - start) / 1_000_000 < 1500
+            }
             if (!url.contains(".m3u8", ignoreCase = true)) return false
             var listUrl = url
             var text = fetch(listUrl, 3000, 5000, 300_000)?.takeIf { it.status == 200 }?.text ?: return false
@@ -480,7 +492,9 @@ object LiveScanner {
     /** Channel pages listed on a Jatrapala-style list page: (page address, channel name). */
     fun jatraChannels(listUrl: String, agent: String): List<Channel> {
         val page = fetch(listUrl, 4000, 8000, 3_000_000, agent)?.takeIf { it.status == 200 } ?: return emptyList()
-        val pattern = Regex("""product-title[^>]*>\s*<a[^>]+href=["']([^"']+)["'][^>]*>([^<]+)</a>""", RegexOption.IGNORE_CASE)
+        // Patterns from config.json: if Jatrapala changes its pages, they are fixed on GitHub.
+        val pattern = Config.regex("jatra.listPattern", """product-title[^>]*>\s*<a[^>]+href=["']([^"']+)["'][^>]*>([^<]+)</a>""")
+        val pagePath = Config.regex("jatra.pagePath", "^/live-tv/[^/]+\\.html$")
         val host = hostOf(listUrl)
         val out = ArrayList<Channel>()
         val seen = HashSet<String>()
@@ -488,7 +502,7 @@ object LiveScanner {
             val url = absolute(match.groupValues[1], listUrl) ?: continue
             val path = try { URL(url).path } catch (e: Exception) { continue }
             // Only channel pages directly inside /live-tv/, not category pages.
-            if (hostOf(url) != host || !Regex("^/live-tv/[^/]+\\.html$").matches(path)) continue
+            if (hostOf(url) != host || !pagePath.containsMatchIn(path)) continue
             if (!seen.add(url)) continue
             val name = match.groupValues[2].trim()
             if (name.isNotEmpty()) out.add(Channel("Live TV", name, url))
@@ -499,9 +513,9 @@ object LiveScanner {
     /** The stream address that a channel page gives to its player (the page issues it to every visitor). */
     fun jatraSource(pageUrl: String, agent: String): String? {
         val page = fetch(pageUrl, 4000, 8000, 3_000_000, agent)?.takeIf { it.status == 200 } ?: return null
-        val raw = Regex(""""source"\s*:\s*"([^"]+)"""").find(page.text)?.groupValues?.get(1) ?: return null
+        val raw = Config.regex("jatra.sourcePattern", """"source"\s*:\s*"([^"]+)"""").find(page.text)?.groupValues?.get(1) ?: return null
         val url = raw.replace("\\/", "/")
-        return if ((url.startsWith("http://") || url.startsWith("https://")) && url.contains(".m3u8")) url else null
+        return if ((url.startsWith("http://") || url.startsWith("https://")) && (url.contains(".m3u8") || url.contains(".mpd"))) url else null
     }
 
     private fun absolute(value: String, base: String): String? = try {
@@ -521,6 +535,7 @@ object LiveScanner {
         var group = ""
         var logo = ""
         var epgId = ""
+        var locked = false
         var pending = false
         for (raw in text.lines()) {
             val line = raw.trim()
@@ -530,12 +545,16 @@ object LiveScanner {
                 logo = Regex("tvg-logo=\"([^\"]*)\"").find(line)?.groupValues?.get(1)?.trim().orEmpty()
                 group = Regex("group-title=\"([^\"]*)\"").find(line)?.groupValues?.get(1)?.trim().orEmpty()
                 epgId = Regex("tvg-id=\"([^\"]*)\"").find(line)?.groupValues?.get(1)?.trim().orEmpty()
+                locked = false
                 pending = true
+            } else if (pending && line.startsWith("#") && Regex("license_key|license_type|drm", RegexOption.IGNORE_CASE).containsMatchIn(line)) {
+                // A locked (DRM) stream needs a key from a paid service: such channels are left out.
+                locked = true
             } else if (line.isNotEmpty() && !line.startsWith("#") && pending) {
                 val url = absolute(line, base)
                 // An address with a user-name part ("host@other-host") is a disguised link: skipped.
                 val disguised = url != null && try { URL(url).userInfo != null } catch (e: Exception) { true }
-                if (url != null && !disguised && name.isNotEmpty()) out.add(Channel(group.ifEmpty { "Live TV" }, name, url, logo, epgId))
+                if (url != null && !disguised && !locked && name.isNotEmpty()) out.add(Channel(group.ifEmpty { "Live TV" }, name, url, logo, epgId))
                 pending = false
                 if (out.size >= 20000) break
             }
