@@ -1,12 +1,16 @@
 name: Update YouTube live links
 
+# GitHub starts scheduled runs late or skips them on quiet repositories (about once a day here),
+# so one run keeps checking every 10 minutes for nearly 6 hours and then starts the next run.
+# The schedule only restarts the chain if it ever stops.
 on:
   workflow_dispatch:
   schedule:
-    - cron: "13,43 * * * *"
+    - cron: "13 */3 * * *"
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: youtube-links
@@ -14,22 +18,34 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Find new links for ended live streams
+      - name: Keep the links live
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          SEARCHES_PER_RUN: ${{ github.event_name == 'workflow_dispatch' && '25' || '2' }}
-        run: python3 .github/scripts/update_youtube.py
-      - name: Save the list if it changed
         run: |
-          if git diff --quiet; then
-            echo "No change."
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Update YouTube live links"
-          git pull --rebase
-          git push
+          started=$(date +%s)
+          round=0
+          while [ $(( $(date +%s) - started )) -lt 20400 ]; do
+            git pull --rebase --quiet || true
+            # A search costs 100 of the 10,000 daily quota units: two searches once an hour.
+            if [ $(( round % 6 )) -eq 0 ]; then export SEARCHES_PER_RUN=2; else export SEARCHES_PER_RUN=0; fi
+            echo "::group::Check $round ($(date -u +%H:%M) UTC)"
+            python3 .github/scripts/update_youtube.py || true
+            echo "::endgroup::"
+            if ! git diff --quiet; then
+              git commit -qam "Update YouTube live links [skip ci]"
+              git pull --rebase --quiet && git push --quiet || echo "push failed, next round tries again"
+            fi
+            round=$((round + 1))
+            sleep 600
+          done
+      - name: Start the next run
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run youtube-links.yml --ref main

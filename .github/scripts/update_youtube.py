@@ -103,6 +103,31 @@ def set_link(entry, chosen, log, how):
                f" | title: {snippet.get('title', '?')}")
 
 
+CANONICAL = re.compile(r'<link rel="canonical" href="https://www\.youtube\.com/watch\?v=([A-Za-z0-9_-]{11})"')
+
+
+def live_page(channel):
+    """The video that the channel's own "/live" page shows, if it is a video. Costs no quota.
+
+    A channel that is on air shows its current stream there; one that is not shows its home page.
+    The video is still checked with the API before it is used.
+    """
+    if not channel.startswith('UC'):
+        return None
+    request = urllib.request.Request(
+        f'https://www.youtube.com/channel/{channel}/live',
+        headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) '
+                               'Chrome/131.0 Safari/537.36',
+                 'Accept-Language': 'en-US,en;q=0.8', 'Cookie': 'SOCS=CAI; CONSENT=YES+1'})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as answer:
+            page = answer.read(1_500_000).decode('utf-8', 'replace')
+    except Exception:
+        return None
+    match = CANONICAL.search(page)
+    return match.group(1) if match else None
+
+
 def recent_live(call, entry, log):
     """Looks for a running live stream among a channel's latest videos (1 unit of quota per channel)."""
     channel = entry.get('channelId', '')
@@ -151,7 +176,24 @@ def update(entries, call, turn):
         else:
             log.append(f"{entry['name']}: video not found and its channel is unknown. Paste a current link once.")
 
-    # First the cheap way, for every ended channel at once: a live stream is also listed among the
+    # First each channel's own "/live" page, which names the stream it is showing now. It costs no
+    # quota, so every hidden channel is looked at on every run.
+    if ended:
+        shown = {number: live_page(entries[number].get('channelId', '')) for number in ended}
+        found = [video for video in shown.values() if video]
+        checked = video_details(call, sorted(set(found))) if found else {}
+        still = []
+        for number in ended:
+            entry, item = entries[number], checked.get(shown[number] or '')
+            if item and playable_live(item) and item['snippet']['channelId'] == entry.get('channelId'):
+                set_link(entry, item, log, 'from the channel\'s live page')
+            else:
+                if item:
+                    log.append(f"{entry['name']}: live page shows a stream, but {problem(item)}")
+                still.append(number)
+        ended = still
+
+    # Then the cheap way, for every ended channel at once: a live stream is also listed among the
     # channel's latest videos, which costs 1 unit of the daily quota instead of the 100 of a search.
     still = []
     for number in ended:
@@ -194,6 +236,10 @@ def main():
     if not key:
         print('::warning::Add the YOUTUBE_API_KEY repository secret to update links automatically.')
         return 0
+    return run_once(key)
+
+
+def run_once(key):
     with open(LIST_FILE, encoding='utf-8') as file:
         entries = json.load(file)
     try:
