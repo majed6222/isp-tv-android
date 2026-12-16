@@ -49,8 +49,30 @@ object Updater {
         return false
     }
 
-    /** Looks for a newer version; asks the viewer if there is one. force: look now, and say so if there is none. */
-    fun check(activity: Activity, force: Boolean = false) {
+    /** The newer version found last time, if it is still newer than this one: (version, APK address). */
+    fun available(context: Context): Pair<String, String>? {
+        val prefs = context.getSharedPreferences("isp_tv", Context.MODE_PRIVATE)
+        val version = prefs.getString("update_version", "").orEmpty()
+        val apk = prefs.getString("update_apk", "").orEmpty()
+        return if (version.isNotEmpty() && apk.isNotEmpty() && newer(version, installed(context))) version to apk else null
+    }
+
+    /** Downloads and installs the version that available() names. */
+    fun start(activity: Activity) {
+        val (version, apk) = available(activity) ?: return
+        AlertDialog.Builder(activity)
+            .setTitle("নতুন ভার্সন $version")
+            .setMessage("এখন আছে ${installed(activity)}। নতুনটা নামিয়ে ইনস্টল করবেন?")
+            .setPositiveButton("আপডেট করুন") { _, _ -> download(activity, apk, version) }
+            .setNegativeButton("পরে", null)
+            .show()
+    }
+
+    /**
+     * Looks for a newer version. Found: it is kept for available(), and found() runs (Home then shows
+     * its update button). force: look now, and answer in a dialog either way.
+     */
+    fun check(activity: Activity, force: Boolean = false, found: (() -> Unit)? = null) {
         val prefs = activity.getSharedPreferences("isp_tv", Context.MODE_PRIVATE)
         val last = prefs.getLong("update_checked", 0)
         if (!force && System.currentTimeMillis() - last < EVERY_MILLIS) return
@@ -72,12 +94,8 @@ object Updater {
                     if (force) Toast.makeText(activity, "আপনার অ্যাপ সবচেয়ে নতুন ($have)", Toast.LENGTH_LONG).show()
                     return@post
                 }
-                AlertDialog.Builder(activity)
-                    .setTitle("নতুন ভার্সন $version এসেছে")
-                    .setMessage("এখন আছে $have। নতুনটা নামিয়ে ইনস্টল করবেন?")
-                    .setPositiveButton("আপডেট করুন") { _, _ -> download(activity, apk, version) }
-                    .setNegativeButton("পরে", null)
-                    .show()
+                prefs.edit().putString("update_version", version).putString("update_apk", apk).apply()
+                if (force) start(activity) else found?.invoke()
             }
         }
     }

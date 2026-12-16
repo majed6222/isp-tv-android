@@ -72,18 +72,38 @@ object LiveScanner {
         }
     }
 
-    /** The local search, one server per line: address, what it is for, and its page title. */
+    /**
+     * The local search, one server per line: address, what it is for, and its page title.
+     * Useful servers come first and are all listed; routers (often other customers' ones in the ISP's
+     * network), login pages and silent addresses are only counted, with a few examples.
+     */
     fun localReport(): String {
         if (localSummary.isEmpty()) return ""
         if (localOpen.isEmpty()) return localSummary
-        val lines = localOpen.take(30).map { url ->
+        class Line(val role: String, val text: String)
+        val all = localOpen.map { url ->
             val info = if (hostOf(url) in hiddenHosts) "Local ISP TV" else localInfo[url].orEmpty()
+            val role = role(info)
             val title = info.substringBefore(" • ").takeIf { it.isNotBlank() }
             val shownTitle = if (title != null && title != "সাড়া নেই" && title != "লগইন লাগে" && !title.startsWith("HTTP") && title != "Local ISP TV") "  [$title]" else ""
-            "• " + url.removePrefix("http://").removeSuffix("/") + " — " + role(info) + shownTitle
+            Line(role, "• " + url.removePrefix("http://").removeSuffix("/") + " — " + role + shownTitle)
         }
-        return localSummary + "\n\n" + lines.joinToString("\n") + (if (localOpen.size > 30) "\n…" else "")
+        val minor = listOf("রাউটার বা নেটওয়ার্ক যন্ত্র", "লগইন লাগে (সম্ভবত অ্যাডমিন প্যানেল)", "সাড়া দেয়নি")
+        fun isMinor(line: Line) = line.role in minor || line.role.startsWith("পেজ নেই")
+        val order = listOf("লাইভ টিভি", "লাইভ টিভির চিহ্ন আছে, কিন্তু চ্যানেল পড়া যায়নি", "মুভি বা ভিডিও সাইট",
+            "ফাইল (FTP) সার্ভার", "ISP-র সাপোর্ট বা বিলের পেজ", "ISP-র সার্ভার পরিচালনার পেজ", "অন্য ওয়েব পেজ")
+        val useful = all.filter { !isMinor(it) }.sortedBy { order.indexOf(it.role).let { n -> if (n < 0) order.size else n } }
+        val parts = ArrayList<String>()
+        parts.add(if (useful.isEmpty()) "কাজের কোনো সার্ভার পাওয়া যায়নি (লাইভ টিভি, মুভি বা FTP)।" else useful.joinToString("\n") { it.text })
+        val counts = all.filter { isMinor(it) }.groupBy { if (it.role.startsWith("পেজ নেই")) "পেজ নেই" else it.role }
+        if (counts.isNotEmpty()) {
+            parts.add("বাকিগুলো কাজের নয়:\n" + counts.entries.joinToString("\n") { (role, lines) ->
+                "• $role: ${lines.size}টি (যেমন ${lines.take(3).joinToString(", ") { it.text.removePrefix("• ").substringBefore(" — ") }})"
+            })
+        }
+        return localSummary + "\n\n" + parts.joinToString("\n\n")
     }
+
     private val hiddenHosts = setOf("172.17.50.112", "jatrapala.com", "www.jatrapala.com")
 
     private class Reply(val status: Int, val text: String)

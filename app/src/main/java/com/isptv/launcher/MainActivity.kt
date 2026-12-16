@@ -569,7 +569,8 @@ class MainActivity : Activity() {
             Config.refresh(this)
             homeHandler.post { if (!isFinishing) showNotice() }
         }
-        Updater.check(this)
+        // A newer version on GitHub: Home shows its update button.
+        Updater.check(this) { if (webView == null && !isFinishing) showHome() }
     }
 
     // ---------------------------------------------------------------- Helpers
@@ -684,6 +685,19 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         search.addView(icon(R.drawable.ic_search, 16, muted))
         focusable(search, { searchSaved() }, "#16233A", 18, 1f)
+        // A newer version: a gold button beside the search.
+        Updater.available(this)?.let { (version, _) ->
+            val update = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(u(16), u(7), u(18), u(7))
+            }
+            update.addView(icon(R.drawable.ic_download, 16, navy))
+            update.addView(label("  আপডেট পাওয়া গেছে / Update $version", sp(12f), navy, true))
+            goldButton(update) { Updater.start(this) }
+            header.addView(update, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { marginEnd = u(16) })
+        }
         header.addView(search, LinearLayout.LayoutParams(u(210), u(34)).apply { marginEnd = u(20) })
         // Selecting the weather changes the place.
         val weather = label("", sp(12f), soft).apply {
@@ -725,7 +739,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.37.1", sp(10f), soft))
+        chip.addView(label("  •  v2.37.2", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1224,7 +1238,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.37.1")
+            .setTitle("ISP TV 2.37.2")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1360,6 +1374,20 @@ class MainActivity : Activity() {
             setColorFilter(soft)
         }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
         tappable(search) { searchSaved() }
+        // A newer version: a gold "Update" button before the search.
+        if (Updater.available(this) != null) {
+            val update = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), 0, dp(14), 0)
+                background = phoneBox("#3A2E12", "#F5C249", 22)
+            }
+            update.addView(ImageView(this).apply { setImageResource(R.drawable.ic_download); setColorFilter(gold) },
+                LinearLayout.LayoutParams(dp(18), dp(18)))
+            update.addView(label("  Update", 14f, gold, true))
+            tappable(update) { Updater.start(this) }
+            header.addView(update, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginEnd = dp(10) })
+        }
         header.addView(search, LinearLayout.LayoutParams(dp(44), dp(44)))
         englishDateView = englishDate
         banglaDateView = banglaDate
@@ -1457,7 +1485,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.37.1  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.37.2  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
