@@ -28,8 +28,11 @@ import kotlin.concurrent.thread
  * Android asks the viewer to confirm the install; the first time it also asks to allow it for ISP TV.
  */
 object Updater {
+    // A small file the build workflow writes for every release, served by GitHub's file servers.
+    // GitHub's API (the fallback) allows only 60 questions an hour per address, and many homes
+    // behind one ISP share an address, so it often refuses.
+    private const val INFO = "https://raw.githubusercontent.com/majed6222/isp-tv-android/update/update.json"
     private const val LATEST = "https://api.github.com/repos/majed6222/isp-tv-android/releases/latest"
-    private const val EVERY_MILLIS = 6 * 3_600_000L
 
     private fun installed(context: Context): String = try {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
@@ -75,22 +78,36 @@ object Updater {
     fun check(activity: Activity, force: Boolean = false, found: (() -> Unit)? = null) {
         val prefs = activity.getSharedPreferences("isp_tv", Context.MODE_PRIVATE)
         val last = prefs.getLong("update_checked", 0)
-        if (!force && System.currentTimeMillis() - last < EVERY_MILLIS) return
+        // How often to look, from config.json; 0 = every time the app opens.
+        val every = Config.number("update.checkHours", 0) * 3_600_000L
+        if (!force && System.currentTimeMillis() - last < every) return
         prefs.edit().putLong("update_checked", System.currentTimeMillis()).apply()
         val main = Handler(Looper.getMainLooper())
         thread {
-            val release = try { JSONObject(LiveScanner.download(LATEST) ?: "") } catch (e: Exception) { null }
-            val version = release?.optString("tag_name").orEmpty().removePrefix("v")
-            val assets = release?.optJSONArray("assets")
+            var version = ""
             var apk: String? = null
-            for (i in 0 until (assets?.length() ?: 0)) {
-                val url = assets?.optJSONObject(i)?.optString("browser_download_url").orEmpty()
-                if (url.endsWith(".apk")) apk = url
+            val info = try { JSONObject(LiveScanner.download(INFO) ?: "") } catch (e: Exception) { null }
+            if (info != null) {
+                version = info.optString("version")
+                apk = info.optString("apk").takeIf { it.endsWith(".apk") }
+            } else {
+                val release = try { JSONObject(LiveScanner.download(LATEST) ?: "") } catch (e: Exception) { null }
+                version = release?.optString("tag_name").orEmpty().removePrefix("v")
+                val assets = release?.optJSONArray("assets")
+                for (i in 0 until (assets?.length() ?: 0)) {
+                    val url = assets?.optJSONObject(i)?.optString("browser_download_url").orEmpty()
+                    if (url.endsWith(".apk")) apk = url
+                }
             }
+            val reached = version.isNotEmpty()
             val have = installed(activity)
             main.post {
                 if (activity.isFinishing) return@post
-                if (apk == null || version.isEmpty() || !newer(version, have)) {
+                if (!reached) {
+                    if (force) Toast.makeText(activity, "নতুন ভার্সন খোঁজা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।", Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                if (apk == null || !newer(version, have)) {
                     if (force) Toast.makeText(activity, "আপনার অ্যাপ সবচেয়ে নতুন ($have)", Toast.LENGTH_LONG).show()
                     return@post
                 }

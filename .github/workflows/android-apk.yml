@@ -59,3 +59,10 @@ jobs:
           else
             gh release create "v$VERSION" "ISP-TV-$VERSION.apk" --title "ISP TV $VERSION" --notes "versionCode $CODE" --latest
           fi
+          # The file the app reads to learn of a new version (see Updater.kt), on its own branch.
+          mkdir -p /tmp/update && cd /tmp/update
+          printf '{"version":"%s","code":%s,"apk":"https://github.com/%s/releases/download/v%s/ISP-TV-%s.apk"}\n' \
+            "$VERSION" "$CODE" "$GITHUB_REPOSITORY" "$VERSION" "$VERSION" > update.json
+          git init -q && git add update.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Version $VERSION"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:update

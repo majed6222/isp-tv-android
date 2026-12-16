@@ -11,5 +11,8 @@
     "smoothSeconds": 20,
     "graceSeconds": 6
   },
-  "notice": ""
+  "notice": "",
+  "update": {
+    "checkHours": 0
+  }
 }
