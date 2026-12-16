@@ -104,28 +104,41 @@ def set_link(entry, chosen, log, how):
 
 
 CANONICAL = re.compile(r'<link rel="canonical" href="https://www\.youtube\.com/watch\?v=([A-Za-z0-9_-]{11})"')
+VIDEO_IN_PAGE = re.compile(r'"videoId":"([A-Za-z0-9_-]{11})"')
 
 
-def live_page(channel):
-    """The video that the channel's own "/live" page shows, if it is a video. Costs no quota.
-
-    A channel that is on air shows its current stream there; one that is not shows its home page.
-    The video is still checked with the API before it is used.
-    """
+def channel_page(channel, tab):
     if not channel.startswith('UC'):
-        return None
+        return ''
     request = urllib.request.Request(
-        f'https://www.youtube.com/channel/{channel}/live',
+        f'https://www.youtube.com/channel/{channel}/{tab}',
         headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) '
                                'Chrome/131.0 Safari/537.36',
                  'Accept-Language': 'en-US,en;q=0.8', 'Cookie': 'SOCS=CAI; CONSENT=YES+1'})
     try:
         with urllib.request.urlopen(request, timeout=20) as answer:
-            page = answer.read(1_500_000).decode('utf-8', 'replace')
+            return answer.read(3_000_000).decode('utf-8', 'replace')
     except Exception:
-        return None
-    match = CANONICAL.search(page)
-    return match.group(1) if match else None
+        return ''
+
+
+def live_page(channel):
+    """Videos that may be the channel's stream now, read from its own pages. Costs no quota.
+
+    "/live" shows the stream a channel is running, if any; "/streams" lists its streams, a running
+    one first, which also finds a 24/7 stream started long ago. Each video is still checked with
+    the API before it is used.
+    """
+    found = []
+    match = CANONICAL.search(channel_page(channel, 'live'))
+    if match:
+        found.append(match.group(1))
+    for video in VIDEO_IN_PAGE.findall(channel_page(channel, 'streams')):
+        if video not in found:
+            found.append(video)
+        if len(found) >= 12:
+            break
+    return found
 
 
 def recent_live(call, entry, log):
@@ -180,16 +193,20 @@ def update(entries, call, turn):
     # quota, so every hidden channel is looked at on every run.
     if ended:
         shown = {number: live_page(entries[number].get('channelId', '')) for number in ended}
-        found = [video for video in shown.values() if video]
-        checked = video_details(call, sorted(set(found))) if found else {}
+        found = sorted({video for videos in shown.values() for video in videos})
+        checked = video_details(call, found) if found else {}
         still = []
         for number in ended:
-            entry, item = entries[number], checked.get(shown[number] or '')
-            if item and playable_live(item) and item['snippet']['channelId'] == entry.get('channelId'):
-                set_link(entry, item, log, 'from the channel\'s live page')
+            entry = entries[number]
+            items = [checked[video] for video in shown[number] if video in checked
+                     and checked[video]['snippet']['channelId'] == entry.get('channelId')]
+            good = [item for item in items if playable_live(item)]
+            if good:
+                set_link(entry, best(good, entry.get('match', '')), log, 'from the channel\'s own pages')
             else:
-                if item:
-                    log.append(f"{entry['name']}: live page shows a stream, but {problem(item)}")
+                for item in items:
+                    if item['snippet'].get('liveBroadcastContent') == 'live':
+                        log.append(f"{entry['name']}: has a stream, but {problem(item)}")
                 still.append(number)
         ended = still
 
