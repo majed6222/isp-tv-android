@@ -9,26 +9,22 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
           python3 - <<'PY'
-          import json, os, sys
+          import os, sys
           sys.path.insert(0, '.github/scripts')
           import update_youtube as u
           key = os.environ['YOUTUBE_API_KEY']
           call = lambda m, **p: u.api(m, key, **p)
-          entries = json.load(open(u.LIST_FILE))
-          missing = [e for e in entries if not e.get('url')]
-          info = call('channels', part='snippet,statistics', id=','.join(e['channelId'] for e in missing))
-          names = {i['id']: (i['snippet']['title'], i['snippet'].get('customUrl'), i['statistics'].get('subscriberCount')) for i in info.get('items', [])}
-          for e in missing:
-              print('CHANNEL', e['name'], '|', e['channelId'], '|', names.get(e['channelId'], 'NOT FOUND'))
-          for name in ['Somoy TV', 'T Sports', 'Maasranga TV', 'Gazi TV']:
-              r = call('search', part='snippet', q=name + ' live', eventType='live', type='video', maxResults=5, regionCode='BD')
-              for i in r.get('items', []):
-                  print('SEARCH', name, '|', i['id']['videoId'], '|', i['snippet']['channelId'], '|', i['snippet']['channelTitle'], '|', i['snippet']['title'][:70])
-          for e in entries:
-              if e.get('url'): continue
-              v = u.live_page(e.get('channelId', ''))
-              if not v:
-                  print(e['name'], '| live page: no video'); continue
-              item = u.video_details(call, [v]).get(v)
-              print(e['name'], '| live page video', v, '|', (item or {}).get('snippet', {}).get('channelTitle'), '|', u.problem(item) if not (item and u.playable_live(item)) else 'PLAYABLE', '|', (item or {}).get('snippet', {}).get('title'))
+          names = ['Bangla TV news', 'Maasranga Television', 'Gazi TV', 'Dhaka Post', 'The Daily Star Bangladesh',
+                   'Channel i', 'Ekushey Television ETV', 'Mohona TV', 'Boishakhi TV', 'Asian TV', 'Deepto TV',
+                   'ATN Bangla', 'Channel 9 Bangladesh', 'Ananda TV', 'Bijoy TV', 'My TV Bangladesh', 'Global TV Bangladesh',
+                   'Kalbela', 'Jugantor', 'Kaler Kantho', 'Bangladesh Pratidin', 'Desh Rupantor', 'BCB Bangladesh Cricket',
+                   'Somoy TV', 'Ekattor Media']
+          for n in names:
+              r = call('search', part='snippet', q=n, type='channel', maxResults=4, regionCode='BD')
+              ids = [i['id']['channelId'] for i in r.get('items', [])]
+              if not ids: continue
+              info = call('channels', part='snippet,statistics', id=','.join(ids))
+              for i in info.get('items', []):
+                  live = u.live_page(i['id'])
+                  print('FOUND', n, '|', i['id'], '|', i['snippet']['title'], '|', i['snippet'].get('customUrl'), '|', i['statistics'].get('subscriberCount'), '| live now:', live)
           PY
