@@ -195,24 +195,42 @@ object LiveScanner {
         } catch (e: Exception) {
         }
         for (address in localAddresses()) privateBlock(address)?.let(blocks::add)
+        // The ISP's own routers on the way out (like traceroute): its servers are often in their blocks.
+        val hops = hops()
+        for (address in hops) privateBlock(address)?.let(blocks::add)
         // Behind a home router the ISP's own servers are in other blocks: the blocks of servers that are
         // already known (the Local ISP TV server, private addresses in the list) are searched too.
         for (host in hiddenHosts) privateBlock(host)?.let(blocks::add)
         for (candidate in known) privateBlock(hostOf(candidate.url))?.let(blocks::add)
         // Names that ISPs often give their TV server, asked from the router's DNS.
-        val names = listOf("tv", "livetv", "iptv", "tvserver", "live", "bdixtv", "tv.local", "livetv.local", "iptv.local")
+        // With the provider's own domain too (tv.example.net …), which may give a public address.
+        val provider = provider()
+        val names = listOf("tv", "livetv", "iptv", "tvserver", "live", "bdixtv", "tv.local", "livetv.local", "iptv.local") +
+            (provider?.domain?.takeIf { it.contains('.') }?.let { domain ->
+                listOf("tv", "livetv", "iptv", "live", "ftp", "media", "stream", "play").map { "$it.$domain" }
+            } ?: emptyList())
         val lookups = Executors.newFixedThreadPool(names.size)
         val asked = names.map { name -> lookups.submit<List<String>> {
             try { InetAddress.getAllByName(name).mapNotNull { it.hostAddress } } catch (e: Exception) { emptyList() }
         } }
         for (task in asked) {
             val found = try { task.get(3, TimeUnit.SECONDS) } catch (e: Exception) { emptyList() }
-            for (address in found) if (privateBlock(address) != null) { hosts.add(address); privateBlock(address)?.let(blocks::add) }
+            for (address in found) {
+                if (address.contains(':')) continue
+                hosts.add(address)
+                privateBlock(address)?.let(blocks::add)
+            }
         }
         lookups.shutdownNow()
         val targets = LinkedHashSet<String>()
         targets.addAll(hosts)
         for (block in blocks.take(8)) for (last in 1..254) targets.add("$block.$last")
+        // The provider's public address blocks (from its network number): many ISPs keep the TV server
+        // there. Those addresses are mostly customers' routers, so only pages that look like live TV count.
+        val publicBlocks = provider?.let { ispBlocks(it) } ?: emptyList()
+        val publicTargets = LinkedHashSet<String>()
+        for (block in publicBlocks) for (last in 1..254) publicTargets.add("$block.$last")
+        publicTargets.removeAll(targets)
         // A quick knock on each web port; only the ones that open are asked for a page later.
         val open = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val pool = Executors.newFixedThreadPool(96) { runnable -> Thread(runnable).apply { isDaemon = true } }
@@ -226,13 +244,91 @@ object LiveScanner {
             } catch (e: Exception) {
             }
         }
+        for (host in publicTargets) for (port in listOf(80, 8080)) pool.execute {
+            if (cancelled()) return@execute
+            val address = if (port == 80) "http://$host/" else "http://$host:$port/"
+            try {
+                Socket().use { socket -> socket.connect(InetSocketAddress(host, port), 300) }
+                val page = fetch(address, 1500, 2500, 200_000)?.text.orEmpty()
+                if (isPlaylist(page) || liveHint.containsMatchIn(page) || page.contains(".m3u8") ||
+                    Regex("<title>[^<]*(live ?tv|iptv|tv server|টিভি)", RegexOption.IGNORE_CASE).containsMatchIn(page)) open.add(address)
+            } catch (e: Exception) {
+            }
+        }
         pool.shutdown()
-        try { if (!pool.awaitTermination(50, TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
+        try { if (!pool.awaitTermination(80, TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
         localInfo.clear()
         localOpen = open.sortedWith(compareBy({ hostOf(it).split('.').map { p -> p.toIntOrNull() ?: 0 }.fold(0L) { a, n -> a * 256 + n } }, { it }))
         localSummary = "লোকাল খোঁজ: ব্লক ${blocks.take(8).joinToString(", ") { "$it.x" }.ifEmpty { "পাওয়া যায়নি" }}" +
-            " • ${targets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা"
+            (if (hops.isNotEmpty()) " • বাইরে যাওয়ার পথ: ${hops.joinToString(" → ")}" else "") +
+            (if (provider != null) " • ISP নেটওয়ার্ক AS${provider.asn}" + (if (provider.domain.isNotEmpty()) " (${provider.domain})" else "") else "") +
+            (if (publicBlocks.isNotEmpty()) ", ISP-র ব্লক ${publicBlocks.joinToString(", ") { "$it.x" }}" else "") +
+            " • ${targets.size + publicTargets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা"
         return open.filter { hostOf(it) !in hiddenHosts }.map { Candidate(it, "লোকাল সার্ভার ${hostOf(it)}") }
+    }
+
+    private class Provider(val ip: String, val asn: Int, val domain: String)
+
+    private fun provider(): Provider? {
+        val reply = fetch("https://ipwho.is/?fields=success,ip,connection", 4000, 4000, 20_000) ?: return null
+        return try {
+            val json = JSONObject(reply.text)
+            if (!json.optBoolean("success")) return null
+            val connection = json.optJSONObject("connection") ?: return null
+            Provider(json.optString("ip"), connection.optInt("asn"), connection.optString("domain").trim().lowercase())
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * The provider's public IPv4 blocks (/24), from the routes its network announces (RIPEstat).
+     * The block of this connection's own address first; at most 8 blocks, so the search stays short.
+     */
+    private fun ispBlocks(provider: Provider): List<String> {
+        if (provider.asn <= 0) return emptyList()
+        val reply = fetch("https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS${provider.asn}", 4000, 6000, 2_000_000)
+            ?: return emptyList()
+        val out = LinkedHashSet<String>()
+        val own = provider.ip.split('.')
+        if (own.size == 4) out.add("${own[0]}.${own[1]}.${own[2]}")
+        try {
+            val prefixes = JSONObject(reply.text).optJSONObject("data")?.optJSONArray("prefixes") ?: return out.toList()
+            for (i in 0 until prefixes.length()) {
+                val prefix = prefixes.optJSONObject(i)?.optString("prefix").orEmpty()
+                val (base, size) = prefix.split('/').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+                val parts = base.split('.').mapNotNull { it.toIntOrNull() }
+                if (parts.size != 4 || size !in 20..24) continue
+                val start = (parts[0] shl 16) or (parts[1] shl 8) or parts[2]
+                for (n in 0 until (1 shl (24 - size))) {
+                    val v = start + n
+                    out.add("${v shr 16 and 255}.${v shr 8 and 255}.${v and 255}")
+                }
+            }
+        } catch (e: Exception) {
+        }
+        return out.take(8)
+    }
+
+    /** The routers on the way out, found like traceroute: ping with a growing hop limit. No root needed. */
+    private fun hops(): List<String> {
+        val pool = Executors.newFixedThreadPool(5)
+        val tasks = (1..5).map { ttl ->
+            pool.submit<String?> {
+                try {
+                    val process = ProcessBuilder("ping", "-c", "1", "-W", "1", "-t", ttl.toString(), "1.1.1.1")
+                        .redirectErrorStream(true).start()
+                    val text = process.inputStream.bufferedReader().use { it.readText() }
+                    process.waitFor()
+                    Regex("[Ff]rom (\\d+\\.\\d+\\.\\d+\\.\\d+)").find(text)?.groupValues?.get(1)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+        }
+        val out = tasks.mapNotNull { try { it.get(4, TimeUnit.SECONDS) } catch (e: Exception) { null } }.distinct().filter { it != "1.1.1.1" }
+        pool.shutdownNow()
+        return out
     }
 
     /** The public address and the name of the internet provider, from ipwho.is. Null without internet. */
