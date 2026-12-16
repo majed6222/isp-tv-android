@@ -701,7 +701,7 @@ class MainActivity : Activity() {
                 .apply { marginEnd = u(16) })
         }
         val narrow = Updater.available(this) != null
-        header.addView(search, LinearLayout.LayoutParams(u(if (narrow) 170 else 210), u(34)).apply { marginEnd = u(20) })
+        header.addView(search, LinearLayout.LayoutParams(u(if (narrow) 130 else 210), u(34)).apply { marginEnd = u(20) })
         // Selecting the weather changes the place.
         val weather = label("", sp(12f), soft).apply {
             gravity = Gravity.END
@@ -742,7 +742,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.37.3", sp(10f), soft))
+        chip.addView(label("  •  v2.38", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1241,7 +1241,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.37.3")
+            .setTitle("ISP TV 2.38")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1488,7 +1488,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.37.3  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.38  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -1783,7 +1783,8 @@ class MainActivity : Activity() {
         val natural = items.map { it.key }
         items.sortBy { item -> order.indexOf(item.key).let { if (it >= 0) it else order.size + natural.indexOf(item.key) } }
         val keys = items.map { it.key }
-        items.add(Entry("লিংক যোগ করুন", "নিজের M3U প্লেলিস্ট", "mine") { askPlaylist(null) })
+        // On a TV the link is easier to send from a phone (QR code); a phone takes it directly.
+        items.add(Entry("লিংক যোগ করুন", "নিজের M3U প্লেলিস্ট", "mine") { if (hasTouch) askPlaylist(null) else showQrAdd() })
         if (canScan) items.add(Entry("আবার স্ক্যান", "সার্ভার খুঁজুন", "rescan") { startLiveScan(true) })
         if (canScan) items.add(Entry("বিবরণ", "স্ক্যানের ফল", "report") { showScanReport() })
 
@@ -1817,6 +1818,54 @@ class MainActivity : Activity() {
                 if (row.getChildAt(i).tag == focusedKey) row.getChildAt(i).requestFocus()
             }
         }
+    }
+
+    private fun addMyList(name: String, url: String): MyList {
+        val lists = myLists().toMutableList()
+        val title = name.ifEmpty {
+            android.net.Uri.parse(url).lastPathSegment?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "নিজের প্লেলিস্ট ${lists.size + 1}"
+        }
+        val list = MyList(title, url)
+        val at = lists.indexOfFirst { it.url == url }
+        if (at >= 0) lists[at] = list else lists.add(list)
+        saveMyLists(lists)
+        return list
+    }
+
+    // A QR code for the phone: its camera opens a small page served by this TV, where the link is pasted.
+    private fun showQrAdd() {
+        var dialog: AlertDialog? = null
+        val server = PairServer { name, url ->
+            val list = addMyList(name, url)
+            dialog?.dismiss()
+            redrawCards()
+            Toast.makeText(this, "✓ \"${list.name}\" যোগ হলো", Toast.LENGTH_LONG).show()
+        }
+        val address = server.start()
+        if (address == null) {
+            askPlaylist(null)
+            return
+        }
+        val pad = dp(20)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(pad, dp(10), pad, 0)
+        }
+        box.addView(ImageView(this).apply { setImageBitmap(PairServer.qr(address, 480)) }, LinearLayout.LayoutParams(dp(200), dp(200)))
+        box.addView(TextView(this).apply {
+            text = "ফোনের ক্যামেরা দিয়ে স্ক্যান করুন, অথবা ফোনের ব্রাউজারে লিখুন:\n$address\n\nফোন আর টিভি একই WiFi-তে থাকতে হবে। লিংক পাঠালে এখানে নিজেই কার্ড তৈরি হবে।"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, 0)
+        })
+        dialog = AlertDialog.Builder(this)
+            .setTitle("ফোন থেকে প্লেলিস্ট পাঠান")
+            .setView(box)
+            .setPositiveButton("রিমোট দিয়ে লিখুন") { _, _ -> askPlaylist(null) }
+            .setNegativeButton("বন্ধ", null)
+            .setOnDismissListener { server.stop() }
+            .show()
     }
 
     // Adds one of the viewer's own playlists as a card of its own, or changes one (editing not null).

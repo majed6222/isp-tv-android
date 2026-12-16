@@ -368,33 +368,49 @@ object LiveScanner {
 
     private fun fetch(address: String, connectMs: Int, readMs: Int, maxBytes: Int, agent: String = AGENT): Reply? {
         return try {
-            val connection = URL(address).openConnection() as HttpURLConnection
-            try {
-                connection.connectTimeout = connectMs
-                connection.readTimeout = readMs
-                connection.instanceFollowRedirects = true
-                connection.setRequestProperty("User-Agent", agent)
-                val status = connection.responseCode
-                val text = if (status in 200..299) {
-                    connection.inputStream.use { input ->
-                        val buffer = ByteArray(8192)
-                        val out = java.io.ByteArrayOutputStream()
-                        while (out.size() < maxBytes) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            out.write(buffer, 0, count)
-                        }
-                        out.toString("UTF-8")
-                    }
-                } else {
-                    ""
-                }
-                Reply(status, text)
-            } finally {
-                connection.disconnect()
-            }
+            fetchOnce(address, connectMs, readMs, maxBytes, agent, null)
+        } catch (e: java.net.UnknownHostException) {
+            // The provider's DNS does not know the name (or blocks it): ask Cloudflare or Google instead.
+            val host = try { URL(address).host } catch (x: Exception) { return null }
+            val ip = Doh.resolve(host) ?: return null
+            try { fetchOnce(address, connectMs, readMs, maxBytes, agent, ip) } catch (x: Exception) { null }
         } catch (e: Exception) {
             null
+        }
+    }
+
+    // ip: connect to this address but still ask for the named site (Host header, and its name for HTTPS).
+    private fun fetchOnce(address: String, connectMs: Int, readMs: Int, maxBytes: Int, agent: String, ip: String?): Reply {
+        val url = URL(address)
+        val target = if (ip == null) url else URL(url.protocol, ip, url.port, url.file)
+        val connection = target.openConnection() as HttpURLConnection
+        try {
+            if (ip != null) {
+                connection.setRequestProperty("Host", if (url.port > 0) "${url.host}:${url.port}" else url.host)
+                if (connection is javax.net.ssl.HttpsURLConnection) Doh.useName(connection, url.host)
+            }
+            connection.connectTimeout = connectMs
+            connection.readTimeout = readMs
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", agent)
+            val status = connection.responseCode
+            val text = if (status in 200..299) {
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(8192)
+                    val out = java.io.ByteArrayOutputStream()
+                    while (out.size() < maxBytes) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        out.write(buffer, 0, count)
+                    }
+                    out.toString("UTF-8")
+                }
+            } else {
+                ""
+            }
+            return Reply(status, text)
+        } finally {
+            connection.disconnect()
         }
     }
 

@@ -11,8 +11,8 @@ android {
         applicationId = "com.isptv.launcher"
         minSdk = 23
         targetSdk = 35
-        versionCode = 52
-        versionName = "2.37.3"
+        versionCode = 53
+        versionName = "2.38"
     }
 
     signingConfigs {
@@ -55,6 +55,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.5.0")
     // DASH (.mpd) streams; locked (DRM) ones are left out of the lists.
     implementation("androidx.media3:media3-exoplayer-dash:1.5.0")
+    // QR codes for sending a playlist link from a phone to the TV (Apache 2.0).
+    implementation("com.google.zxing:core:3.5.3")
     // FFmpeg audio decoders (AC3, E-AC3 …), used only when the device cannot play a sound format itself.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 }
