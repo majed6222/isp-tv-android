@@ -1,0 +1,25 @@
+name: YouTube debug
+on: workflow_dispatch
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, '.github/scripts')
+          import update_youtube as u
+          key = os.environ['YOUTUBE_API_KEY']
+          call = lambda m, **p: u.api(m, key, **p)
+          entries = json.load(open(u.LIST_FILE))
+          for e in entries:
+              if e.get('url'): continue
+              v = u.live_page(e.get('channelId', ''))
+              if not v:
+                  print(e['name'], '| live page: no video'); continue
+              item = u.video_details(call, [v]).get(v)
+              print(e['name'], '| live page video', v, '|', (item or {}).get('snippet', {}).get('channelTitle'), '|', u.problem(item) if not (item and u.playable_live(item)) else 'PLAYABLE', '|', (item or {}).get('snippet', {}).get('title'))
+          PY
