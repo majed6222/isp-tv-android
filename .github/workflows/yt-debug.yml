@@ -15,6 +15,15 @@ jobs:
           key = os.environ['YOUTUBE_API_KEY']
           call = lambda m, **p: u.api(m, key, **p)
           entries = json.load(open(u.LIST_FILE))
+          missing = [e for e in entries if not e.get('url')]
+          info = call('channels', part='snippet,statistics', id=','.join(e['channelId'] for e in missing))
+          names = {i['id']: (i['snippet']['title'], i['snippet'].get('customUrl'), i['statistics'].get('subscriberCount')) for i in info.get('items', [])}
+          for e in missing:
+              print('CHANNEL', e['name'], '|', e['channelId'], '|', names.get(e['channelId'], 'NOT FOUND'))
+          for name in ['Somoy TV', 'T Sports', 'Maasranga TV', 'Gazi TV']:
+              r = call('search', part='snippet', q=name + ' live', eventType='live', type='video', maxResults=5, regionCode='BD')
+              for i in r.get('items', []):
+                  print('SEARCH', name, '|', i['id']['videoId'], '|', i['snippet']['channelId'], '|', i['snippet']['channelTitle'], '|', i['snippet']['title'][:70])
           for e in entries:
               if e.get('url'): continue
               v = u.live_page(e.get('channelId', ''))
