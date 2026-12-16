@@ -1,0 +1,54 @@
+name: Jatrapala test
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - run: gradle :app:assembleDebug
+      - run: curl -s -o /dev/null -w "jatrapala from runner: %{http_code}\n" http://jatrapala.com/live-tv.html || true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb root || true
+            sleep 3
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -n com.isptv.launcher/.MainActivity
+            sleep 15
+            adb shell input tap 300 1750 || true
+            sleep 15
+            adb exec-out screencap -p > j1.png
+            sleep 50
+            adb exec-out screencap -p > j2.png
+            adb shell "run-as com.isptv.launcher cat shared_prefs/isp_tv.xml" | grep -o 'recent_items[^<]*' | head -c 3000; echo
+            adb shell input keyevent KEYCODE_BACK
+            sleep 12
+            adb exec-out screencap -p > j3.png
+            adb shell "run-as com.isptv.launcher cat shared_prefs/isp_tv.xml" | grep -o 'name="[a-z_]*"' | tr '\n' ' '; echo
+            adb logcat -d | grep -i "isptv\|exoplayer\|jatra" | tail -60
+      - name: Save pictures
+        if: always()
+        run: |
+          mkdir -p /tmp/s && cp j*.png /tmp/s/ || true
+          cd /tmp/s && git init -q && git add . && git -c user.name=bot -c user.email=bot@x commit -qm shots && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:jatra-shots
