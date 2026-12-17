@@ -10,7 +10,7 @@
   {"group": "বাংলাদেশ নিউজ", "name": "DBC News", "url": "https://www.youtube.com/live/LfYTbF1Bh_Q", "channelId": "UCUvXoiDEKI8VZJrr58g4VAw"},
   {"group": "বাংলাদেশ নিউজ", "name": "ATN News", "url": "https://www.youtube.com/live/mDMiipDq_4U", "channelId": "UC9Rgo0CrNyd7OWliLekqqGA"},
   {"group": "বাংলাদেশ নিউজ", "name": "NTV", "url": "https://www.youtube.com/live/bzkwxuW8Z4k", "channelId": "UC0V3IJCnr6ZNjB9t_GLhFFA"},
-  {"group": "বাংলাদেশ নিউজ", "name": "BanglaVision", "url": "https://www.youtube.com/live/Xt41ipCHaV8", "channelId": "UCA4y9g_GRdNrZLH_u5LLSdw"},
+  {"group": "বাংলাদেশ নিউজ", "name": "BanglaVision", "url": "", "channelId": "UCA4y9g_GRdNrZLH_u5LLSdw"},
   {"group": "বাংলাদেশ নিউজ", "name": "Channel One News", "url": "https://www.youtube.com/live/yBzq5sTR-Rw", "channelId": "UCrbWzP4kllmFMr_uWphAbXg"},
   {"group": "বাংলাদেশ নিউজ", "name": "Desh TV", "url": "", "handle": "@DeshTVNews", "channelId": "UCmCCTsDl-eCKw91shC7ZmMw"},
   {"group": "বাংলাদেশ নিউজ", "name": "Nagorik TV", "url": "", "handle": "@NagorikTV", "channelId": "UCig6MgICx3g8p3IHZM45oEA"},
@@ -29,7 +29,7 @@
   {"group": "বাংলাদেশ নিউজ", "name": "Kalbela", "url": "", "channelId": "UCRt2klyaxgx89vPF8cFMfnQ"},
   {"group": "বাংলাদেশ নিউজ", "name": "Jugantor", "url": "https://www.youtube.com/live/_VY8riR-nCY", "channelId": "UCKbhCXpZwAmFN4UHeT8HTjA"},
   {"group": "বাংলাদেশ নিউজ", "name": "Kaler Kantho", "url": "https://www.youtube.com/live/pu5afD4o2GU", "channelId": "UCsBqX8QguRdkawdlNbIL1dw"},
-  {"group": "বাংলাদেশ নিউজ", "name": "Bangladesh Pratidin", "url": "https://www.youtube.com/live/im2eeuVLy7M", "channelId": "UC0g7R-oqBXYZDIE8yPgT6rA"},
+  {"group": "বাংলাদেশ নিউজ", "name": "Bangladesh Pratidin", "url": "https://www.youtube.com/live/VCRN53Oz8_A", "channelId": "UC0g7R-oqBXYZDIE8yPgT6rA"},
   {"group": "বাংলাদেশ নিউজ", "name": "Desh Rupantor", "url": "", "channelId": "UCMbO-c2g92KPgOzYKDsTbug"},
   {"group": "বাংলাদেশ নিউজ", "name": "Jamuna TV Plus", "url": "https://www.youtube.com/live/12zkwV51flc", "channelId": "UCDj9HHrRUzlsTuPQN0PHxjw"},
   {"group": "বাংলাদেশ নিউজ", "name": "Desh TV Live", "url": "https://www.youtube.com/live/tA5zFy1KJJU", "channelId": "UCqyt55f3byoK8rjgO0LBe4Q"},
@@ -83,5 +83,5 @@
   {"group": "English News", "name": "ABC News", "url": "https://www.youtube.com/live/KQhNZQ_Uag8", "handle": "@ABCNews", "channelId": "UCBi2mrWuNuyYy4gbM6fU18Q"},
   {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/xjkCRAqEJ0Y", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg"},
   {"group": "English News", "name": "Euronews", "url": "https://www.youtube.com/live/pykpO5kQJ98", "handle": "@euronews", "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q"},
-  {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/eyHtTBxwitk", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ"}
+  {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/ufP7hv1LMPQ", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ"}
 ]
