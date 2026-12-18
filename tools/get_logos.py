@@ -22,3 +22,6 @@ for f,u in want.items():
     try:
         b=get(u); open('out/'+f+'.src','wb').write(b); print('ok',f,len(b),u)
     except Exception as e: print('fail',f,u,e)
+import base64
+for f in sorted(os.listdir('out')):
+    print('B64', f, base64.b64encode(open('out/'+f,'rb').read()).decode())
