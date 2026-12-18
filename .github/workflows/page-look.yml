@@ -1,0 +1,10 @@
+name: Page look
+on: workflow_dispatch
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -sL -m 40 -A "ISPTV/2.38" "https://de1.api.radio-browser.info/m3u/stations/bycountrycodeexact/BD?hidebroken=true&order=votes&reverse=true" -o bd.m3u
+          echo "== lines $(wc -l < bd.m3u) entries $(grep -c EXTINF bd.m3u)"
+          head -c 6000 bd.m3u
