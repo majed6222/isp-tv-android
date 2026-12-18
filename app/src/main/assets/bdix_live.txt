@@ -185,3 +185,5 @@ http://10.233.233.12
 http://tv.bdixsports.com	
 http://livetv.com.bd	
 http://durbinlive.com	
+# From bdix.pro.bd live_tv_servers.json (December 2026).
+http://globalbanglatv.com	Global Bangla TV
