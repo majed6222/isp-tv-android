@@ -4,7 +4,8 @@
   "Radio Today": "https://radiotodaybd.fm/programs",
   "Dhaka FM": "https://www.dhakafm904.com/schedule.html",
   "Radio Din Raat": "https://radiodinraat.fm/shows/",
-  "বাণিজ্যিক কার্যক্রম, বাংলাদেশ বেতার": "শ্রোতার পাঠানো শুক্রবারের সূচি (১৮ ডিসেম্বর ২০২৬)"
+  "বাণিজ্যিক কার্যক্রম, বাংলাদেশ বেতার": "শ্রোতার পাঠানো শুক্রবারের সূচি (১৮ ডিসেম্বর ২০২৬)",
+  "Spice FM": "https://spicefmbd.com (ওয়েবসাইটের নিজের সূচি)"
  },
  "stations": [
   {
@@ -376,6 +377,199 @@
      "to": "18:00",
      "title": "বিশ্ববীণা",
      "days": "fri"
+    }
+   ]
+  },
+  {
+   "match": [
+    "spice fm"
+   ],
+   "slots": [
+    {
+     "from": "00:00",
+     "to": "04:30",
+     "title": "Raat Share 11Ta",
+     "days": "fri"
+    },
+    {
+     "from": "08:00",
+     "to": "12:00",
+     "title": "Chilled Friday (RJ Richi)",
+     "days": "fri"
+    },
+    {
+     "from": "14:00",
+     "to": "19:00",
+     "title": "Songge Achi",
+     "days": "fri"
+    },
+    {
+     "from": "19:00",
+     "to": "23:50",
+     "title": "Nokkhtro Raat (RJ Mim)",
+     "days": "fri"
+    },
+    {
+     "from": "01:00",
+     "to": "07:00",
+     "title": "Gaan Ofuraan",
+     "days": "mon"
+    },
+    {
+     "from": "07:00",
+     "to": "12:00",
+     "title": "Vhorer Shur",
+     "days": "mon"
+    },
+    {
+     "from": "12:00",
+     "to": "17:00",
+     "title": "Din Jay (RJ Juthika)",
+     "days": "mon"
+    },
+    {
+     "from": "17:00",
+     "to": "22:00",
+     "title": "Songge Achi",
+     "days": "mon"
+    },
+    {
+     "from": "22:00",
+     "to": "01:00",
+     "title": "Torker Raat (RJ Shoaib)",
+     "days": "mon"
+    },
+    {
+     "from": "00:00",
+     "to": "02:00",
+     "title": "Bhoot Night",
+     "days": "sat"
+    },
+    {
+     "from": "07:00",
+     "to": "12:00",
+     "title": "Vhorer Shur (RJ Rima)",
+     "days": "sat"
+    },
+    {
+     "from": "12:00",
+     "to": "17:00",
+     "title": "Din Jay",
+     "days": "sat"
+    },
+    {
+     "from": "17:00",
+     "to": "22:00",
+     "title": "Songge Achi",
+     "days": "sat"
+    },
+    {
+     "from": "22:00",
+     "to": "01:00",
+     "title": "Torker Raat",
+     "days": "sat"
+    },
+    {
+     "from": "01:00",
+     "to": "07:00",
+     "title": "Gaan Ofuraan",
+     "days": "sun"
+    },
+    {
+     "from": "08:00",
+     "to": "13:00",
+     "title": "Vhorer Shur",
+     "days": "sun"
+    },
+    {
+     "from": "17:00",
+     "to": "22:00",
+     "title": "Songge Achi",
+     "days": "sun"
+    },
+    {
+     "from": "22:00",
+     "to": "01:00",
+     "title": "Torker Raat (RJ Shoaib)",
+     "days": "sun"
+    },
+    {
+     "from": "01:00",
+     "to": "07:00",
+     "title": "Gaan Ofuraan",
+     "days": "thu"
+    },
+    {
+     "from": "07:00",
+     "to": "12:00",
+     "title": "Vhorer Shur (RJ Mim)",
+     "days": "thu"
+    },
+    {
+     "from": "12:00",
+     "to": "17:00",
+     "title": "Din Jay",
+     "days": "thu"
+    },
+    {
+     "from": "17:00",
+     "to": "22:00",
+     "title": "Songge Achi",
+     "days": "thu"
+    },
+    {
+     "from": "23:30",
+     "to": "00:00",
+     "title": "Raat Share 11Ta",
+     "days": "thu"
+    },
+    {
+     "from": "01:00",
+     "to": "07:00",
+     "title": "Gaan Ofuraan",
+     "days": "tue"
+    },
+    {
+     "from": "07:00",
+     "to": "12:00",
+     "title": "Vhorer Shur",
+     "days": "tue"
+    },
+    {
+     "from": "14:00",
+     "to": "20:00",
+     "title": "Din Jay (RJ Apon)",
+     "days": "tue"
+    },
+    {
+     "from": "22:00",
+     "to": "02:00",
+     "title": "Torker Raat",
+     "days": "tue"
+    },
+    {
+     "from": "01:00",
+     "to": "07:00",
+     "title": "Gaan Ofuraan",
+     "days": "wed"
+    },
+    {
+     "from": "17:00",
+     "to": "21:00",
+     "title": "Songge Achi",
+     "days": "wed"
+    },
+    {
+     "from": "13:00",
+     "to": "17:00",
+     "title": "Din Jay",
+     "days": "sun"
+    },
+    {
+     "from": "02:00",
+     "to": "07:00",
+     "title": "Gaan Ofuraan",
+     "days": "sat"
     }
    ]
   }
