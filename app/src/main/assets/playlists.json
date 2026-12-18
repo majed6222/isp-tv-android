@@ -130,7 +130,9 @@
     "name": "বাংলা FM রেডিও",
     "sub": "রেডিও স্টেশনের নিজের স্ট্রিম",
     "url": "https://de1.api.radio-browser.info/m3u/stations/bycountrycodeexact/BD?hidebroken=true&order=votes&reverse=true",
-    "flags": {}
+    "flags": {
+      "radio": true
+    }
   },
   {
     "key": "bd_extra",
@@ -138,5 +140,14 @@
     "sub": "আপনার দেওয়া ৩টা লিস্ট থেকে বাছাই করা",
     "url": "https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/bd_extra.m3u",
     "flags": {}
+  },
+  {
+    "key": "bd_fm",
+    "name": "বাংলাদেশি FM",
+    "sub": "Dhaka FM, Spice FM, বাংলাদেশ বেতার",
+    "url": "https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/bd_fm.m3u",
+    "flags": {
+      "radio": true
+    }
   }
 ]
