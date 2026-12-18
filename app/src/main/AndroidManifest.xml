@@ -29,6 +29,10 @@
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:exported="false" />
         <activity
+            android:name=".RadioActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false" />
+        <activity
             android:name=".LiveServerActivity"
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true"

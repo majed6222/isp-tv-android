@@ -1,0 +1,17 @@
+{
+  "about": "রেডিওর অনুষ্ঠান সূচি। সময় বাংলাদেশের (Asia/Dhaka)। days: all অথবা sun,mon,tue,wed,thu,fri,sat। match: স্টেশনের নামের অংশ।",
+  "example": {
+    "match": [
+      "spice fm"
+    ],
+    "slots": [
+      {
+        "from": "07:00",
+        "to": "10:00",
+        "title": "অনুষ্ঠানের নাম",
+        "days": "all"
+      }
+    ]
+  },
+  "stations": []
+}
