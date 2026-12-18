@@ -1,0 +1,19 @@
+name: Page look
+on: workflow_dispatch
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir -p /tmp/p && cd /tmp/p
+          curl -sL -m 30 -A "Mozilla/5.0" https://bdix.pro.bd/ -o index.html
+          echo "== size $(wc -c < index.html)"
+          grep -oE '(src|href)="[^"]+\.(js|json)[^"]*"' index.html | sort -u
+          for f in $(grep -oE 'src="[^"]+\.js[^"]*"' index.html | sed 's/src="//;s/"$//'); do
+            case "$f" in http*) u="$f";; /*) u="https://bdix.pro.bd$f";; *) u="https://bdix.pro.bd/$f";; esac
+            echo "== JS $u"; curl -sL -m 30 -A "Mozilla/5.0" "$u" -o "js_$(basename "$f" | cut -c1-40)"
+          done
+          echo "== URLS"
+          cat index.html js_* 2>/dev/null | grep -oE 'https?://[A-Za-z0-9._:/-]+|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(:[0-9]+)?' | sort -u | head -600
+          echo "== JSONS"
+          cat index.html js_* 2>/dev/null | grep -oE '["'"'"'][^"'"'"' ]+\.json["'"'"']' | sort -u
