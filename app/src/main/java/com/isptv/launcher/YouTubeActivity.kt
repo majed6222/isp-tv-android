@@ -66,6 +66,8 @@ class YouTubeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A TV channel or video stops the radio that may be playing in the background.
+        RadioPlayback.stop(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         channels = parse(prefs.getString("youtube_list", null)).ifEmpty {
             parse(assets.open("youtube.json").bufferedReader().use { it.readText() })
