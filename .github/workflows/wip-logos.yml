@@ -1,0 +1,10 @@
+name: WIP radio logos and schedules (no APK)
+on:
+  push:
+    branches: [ "wip-logos" ]
+jobs:
+  logos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/find_logos.py
