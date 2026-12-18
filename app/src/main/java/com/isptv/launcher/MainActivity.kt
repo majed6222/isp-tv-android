@@ -743,7 +743,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.38.2", sp(10f), soft))
+        chip.addView(label("  •  v2.39", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1242,7 +1242,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.38.2")
+            .setTitle("ISP TV 2.39")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1489,7 +1489,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.38.2  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.39  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -1660,6 +1660,13 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun isRadio(list: Playlist) = list.flags.optBoolean("radio") || list.key.contains("radio")
+
+    private fun openAll() {
+        startActivity(Intent(this, LiveServerActivity::class.java)
+            .putExtra("url", AllChannels.address()).putExtra("name", "সব চ্যানেল").putExtra("all", true))
+    }
+
     private fun openPlaylist(list: Playlist) {
         val intent = Intent(this, LiveServerActivity::class.java).putExtra("url", list.url).putExtra("name", list.name)
         for (name in list.flags.keys()) intent.putExtra(name, list.flags.optBoolean(name))
@@ -1777,7 +1784,13 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, LiveServerActivity::class.java).putExtra("url", server.url).putExtra("name", server.name))
             })
         }
-        for (list in playlists()) items.add(Entry(list.name, list.sub, list.key) { openPlaylist(list) })
+        // Every public playlist together in one card; the radio lists have their own player.
+        val lists = playlists()
+        val tvLists = lists.count { !isRadio(it) }
+        if (tvLists > 0) items.add(Entry("সব চ্যানেল", "$tvLists টি লিস্ট একসাথে • দ্রুত লিংক আগে", "all") { openAll() })
+        if (lists.any { isRadio(it) }) items.add(Entry("রেডিও", "FM ও অনলাইন রেডিও", "radio") {
+            startActivity(Intent(this, RadioActivity::class.java))
+        })
         for (list in myLists()) items.add(Entry(list.name, "নিজের লিস্ট", "my:" + list.url) { openMyList(list) })
         // Arranged as the viewer chose; adding a link, scanning and the report stay at the end.
         val order = cardOrder()

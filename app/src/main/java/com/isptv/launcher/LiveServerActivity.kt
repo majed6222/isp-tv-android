@@ -66,6 +66,11 @@ class LiveServerActivity : Activity() {
     private var playedOnce = false
     private var jatra = false
     private var sections = false
+    // "সব চ্যানেল": one row per channel, each with its links from every list; linkAt = the link playing now.
+    private var allMode = false
+    private val merged = HashMap<String, AllChannels.Merged>()
+    private var linkAt = 0
+    private var autoSwitches = 0
     // Brightness: touch devices change this app's window, a TV is dimmed with a black layer.
     private val hasTouch by lazy {
         packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
@@ -110,7 +115,7 @@ class LiveServerActivity : Activity() {
     private var rebuffered = false
     private val hidden = HashSet<String>()
     // Extras that describe how this list was opened; kept with recent and favorite channels so Home can reopen them.
-    private val flagNames = listOf("check", "sections", "smooth", "languages", "jatra", "fallback", "groups")
+    private val flagNames = listOf("check", "sections", "smooth", "languages", "jatra", "fallback", "groups", "all")
     private val favorites = HashSet<String>()
     private var rowChannel = listOf<Int>()
     private var callerFallback = false
@@ -137,7 +142,13 @@ class LiveServerActivity : Activity() {
                 notePlayback(state)
                 val now = SystemClock.uptimeMillis()
                 if (state == "playing" || state == "paused") stallSince = 0L else if (stallSince == 0L) stallSince = now
-                val url = channels.getOrNull(index)?.url
+                val url = currentUrl()
+                // Stuck for 15 seconds in "সব চ্যানেল": the next link of the channel is tried.
+                if (stallSince != 0L && now - stallSince > 15_000 && canAutoSwitch()) {
+                    stallSince = 0L
+                    nextLink(true)
+                    return
+                }
                 // Stuck for 20 seconds: the channel is opened again once, with a fresh link.
                 if (stallSince != 0L && now - stallSince > 20_000 && url != null && autoRefreshedFor != url) {
                     autoRefreshedFor = url
@@ -167,6 +178,8 @@ class LiveServerActivity : Activity() {
         serverName = intent.getStringExtra("name").orEmpty()
         jatra = intent.getBooleanExtra("jatra", false)
         sections = intent.getBooleanExtra("sections", false)
+        allMode = intent.getBooleanExtra("all", false)
+        if (allMode) sections = true
         favorites.addAll(prefs.getString("fav_urls", "").orEmpty().split("\n").filter { it.isNotBlank() })
         hidden.addAll(prefs.getString("hidden_urls", "").orEmpty().split("\n").filter { it.isNotBlank() })
         callerFallback = intent.getBooleanExtra("fallback", jatra)
@@ -190,7 +203,11 @@ class LiveServerActivity : Activity() {
             }
         }
         thread {
-            val found = if (jatra) LiveScanner.jatraChannels(address, browserAgent()) else LiveScanner.channelsOf(address)
+            val found = when {
+                jatra -> LiveScanner.jatraChannels(address, browserAgent())
+                allMode -> loadAll()
+                else -> LiveScanner.channelsOf(address)
+            }
             handler.post {
                 if (isFinishing || isDestroyed) return@post
                 if (found.isEmpty()) {
@@ -231,6 +248,7 @@ class LiveServerActivity : Activity() {
             add("☰") { if (list.visibility == View.VISIBLE) hideList() else showList() }
             add("★") { toggleFavorite(index) }
             add("⟳") { refreshChannel() }
+            if (allMode) add("⇄") { chooseLink() }
             add("↺") { goPrevious() }
             add("▲") { step(1) }
             add("▼") { step(-1) }
@@ -419,6 +437,7 @@ class LiveServerActivity : Activity() {
                 sections = true
                 ownGroups(original)
             }
+            allMode -> original
             sections -> categorize(original)
             else -> original
         }
@@ -428,19 +447,22 @@ class LiveServerActivity : Activity() {
             if (wanted.isNotEmpty()) found = wanted
         }
         // Channels hidden by the viewer stay out, unless every channel would be gone.
-        val visible = found.filter { it.url !in hidden }
+        val visible = found.filter { idOf(it) !in hidden }
         if (visible.isNotEmpty()) found = visible
         channels = found
         if (portrait()) list.visibility = View.VISIBLE
         val last = prefs.getString(lastKey(), null)
         val wantedUrl = intent.getStringExtra("channel")
-        val wanted = if (wantedUrl.isNullOrEmpty()) -1 else channels.indexOfFirst { it.url == wantedUrl }
+        val wanted = if (wantedUrl.isNullOrEmpty()) -1 else channels.indexOfFirst { idOf(it) == wantedUrl || it.url == wantedUrl }
         index = if (wanted >= 0) wanted else channels.indexOfFirst { it.name == last }.coerceAtLeast(0)
         fillList()
         startNativePlayer()
         playUrl(channels[index].url)
         announce()
-        if (intent.getBooleanExtra("check", false) && found.size > 1) checkChannels(found)
+        linkAt = 0
+        autoSwitches = 0
+        if (allMode) checkAll()
+        else if (intent.getBooleanExtra("check", false) && found.size > 1) checkChannels(found)
         handler.postDelayed(watch, 2000)
     }
 
@@ -497,6 +519,198 @@ class LiveServerActivity : Activity() {
         }
     }
 
+    // ---------------------------------------------------------------- "সব চ্যানেল"
+
+    /** How a channel is remembered (favourites, recent, hidden): its address, or in "সব চ্যানেল" its name key. */
+    private fun idOf(channel: LiveScanner.Channel): String =
+        if (allMode) "all:" + AllChannels.key(channel.name) else channel.url
+
+    private fun linksOf(channel: LiveScanner.Channel): List<AllChannels.Link> =
+        if (allMode) merged[AllChannels.key(channel.name)]?.links ?: emptyList() else emptyList()
+
+    private fun currentUrl(): String? {
+        val channel = channels.getOrNull(index) ?: return null
+        val links = linksOf(channel)
+        return if (links.isEmpty()) channel.url else links[linkAt.coerceIn(0, links.size - 1)].url
+    }
+
+    /** A link that fails is replaced by the next one, until each link of the channel has been tried once. */
+    private fun canAutoSwitch(): Boolean {
+        if (!allMode) return false
+        val size = channels.getOrNull(index)?.let { linksOf(it).size } ?: 0
+        return size > 1 && autoSwitches < size - 1
+    }
+
+    private fun nextLink(auto: Boolean) {
+        val channel = channels.getOrNull(index) ?: return
+        val links = linksOf(channel)
+        if (links.size < 2) return
+        if (auto) autoSwitches++ else autoSwitches = 0
+        switchLink((linkAt + 1) % links.size, if (auto) "লিংক ${linkAt + 1} চলছিল না" else "")
+    }
+
+    private fun switchLink(to: Int, why: String) {
+        val channel = channels.getOrNull(index) ?: return
+        val links = linksOf(channel)
+        if (to !in links.indices) return
+        linkAt = to
+        shownHeight = 0
+        smoothSince = 0L
+        rebuffered = false
+        selectedAt = SystemClock.uptimeMillis()
+        playUrl(links[to].url)
+        announce()
+        if (why.isNotEmpty()) notice("$why, লিংক ${to + 1}/${links.size} (${links[to].source}) চালানো হচ্ছে…", 3500)
+    }
+
+    private fun chooseLink() {
+        val channel = channels.getOrNull(index) ?: return
+        val links = linksOf(channel)
+        if (links.size < 2) {
+            notice("এই চ্যানেলের একটাই লিংক আছে", 2500)
+            return
+        }
+        val names = links.mapIndexed { n, link ->
+            (if (n == linkAt) "▶ " else "") + "লিংক ${n + 1}  •  ${link.source}" + when {
+                link.ms == Long.MAX_VALUE -> ""
+                !link.smooth -> "  •  ${link.ms} ms (ধীর)"
+                else -> "  •  ${link.ms} ms"
+            }
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(channel.name)
+            .setItems(names.toTypedArray()) { _, which ->
+                autoSwitches = 0
+                switchLink(which, "")
+            }
+            .show()
+    }
+
+    /** Every public playlist (not the radio ones) is read, a few at a time, then put together. */
+    private fun loadAll(): List<LiveScanner.Channel> {
+        val sources = AllChannels.sources(this).filter { !it.radio }
+        val results = arrayOfNulls<List<LiveScanner.Channel>>(sources.size)
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        val tasks = sources.mapIndexed { n, source ->
+            pool.submit {
+                var found = try { categorize(LiveScanner.channelsOf(source.url)) } catch (e: Exception) { emptyList() }
+                if (source.languages) {
+                    // A very large list: only Bangla, Hindi and English channels are kept.
+                    val wanted = found.filter { it.group in listOf("বাংলা", "হিন্দি", "ইংলিশ") }
+                    if (wanted.isNotEmpty()) found = wanted
+                }
+                results[n] = found
+                val count = done.incrementAndGet()
+                handler.post { if (!isFinishing && !isDestroyed) notice("সব চ্যানেল: লিস্ট পড়া হচ্ছে… $count/${sources.size}", 60_000) }
+            }
+        }
+        for (task in tasks) try { task.get() } catch (e: Exception) { }
+        pool.shutdownNow()
+        val all = AllChannels.merge(sources.indices.map { sources[it] to (results[it] ?: emptyList()) })
+        // The result of the last check: dead links left out, the rest fastest first.
+        val saved = checkedLinks()
+        merged.clear()
+        val order = listOf("বাংলা", "হিন্দি", "ইংলিশ", "খেলা", "কিডস", "ধর্মীয়", "মিউজিক", "রেডিও", "অন্যান্য")
+        val out = ArrayList<LiveScanner.Channel>()
+        for (m in all) {
+            if (saved != null) {
+                for (link in m.links) saved[link.url]?.let { link.ms = it.first; link.smooth = it.second }
+                AllChannels.keepWorking(m)
+                if (m.links.isEmpty()) continue
+            }
+            merged[m.key] = m
+            val c = m.channel
+            out.add(LiveScanner.Channel(c.group, c.name, m.links[0].url, c.logo, c.epgId))
+        }
+        return out.sortedBy { order.indexOf(it.group).let { n -> if (n < 0) order.size else n } }
+    }
+
+    private fun allCheckFile() = java.io.File(cacheDir, "checked_all_links")
+
+    /** Saved check results (link → answer time, smooth), if they are recent enough. */
+    private fun checkedLinks(): Map<String, Pair<Long, Boolean>>? {
+        val file = allCheckFile()
+        val hours = Config.number("checkHours", 6)
+        if (!file.exists() || System.currentTimeMillis() - file.lastModified() > hours * 3_600_000L) return null
+        return try {
+            file.readLines().mapNotNull { line ->
+                val parts = line.split("\t")
+                if (parts.size < 3) null else parts[0] to (parts[1].toLong() to (parts[2] == "1"))
+            }.toMap().takeIf { it.size >= 3 }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Each link is asked once and timed; dead links go, the fastest comes first. Then the first link of
+     * each channel gets the speed test (one piece of video); one that buffers moves behind the others.
+     */
+    private fun checkAll() {
+        if (checkedLinks() != null) {
+            notice("${channels.size} টি চ্যানেল (শেষ যাচাইয়ের ফল)  •  দ্রুততম লিংক আগে", 4000)
+            return
+        }
+        val links = channels.flatMap { linksOf(it) }
+        notice("${channels.size} টি চ্যানেলের ${links.size}টি লিংক যাচাই হচ্ছে…", 8000)
+        thread {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(16)
+            val tasks = links.map { link ->
+                pool.submit {
+                    val start = SystemClock.uptimeMillis()
+                    if (LiveScanner.alive(link.url)) link.ms = SystemClock.uptimeMillis() - start
+                }
+            }
+            for (task in tasks) {
+                try { task.get() } catch (e: Exception) { }
+                if (isFinishing || isDestroyed) break
+            }
+            pool.shutdownNow()
+            if (isFinishing || isDestroyed) return@thread
+            val working = links.count { it.ms != Long.MAX_VALUE }
+            // If almost nothing answers, this network is probably the problem: the full list stays.
+            if (working < 3) {
+                handler.post { if (!isFinishing && !isDestroyed) notice("যাচাইয়ে খুব কম লিংক সাড়া দিয়েছে, পুরো তালিকা রাখা হলো", 5000) }
+                return@thread
+            }
+            for (m in merged.values) AllChannels.keepWorking(m)
+            handler.post { if (!isFinishing && !isDestroyed) applyLinks("$working/${links.size} লিংক সাড়া দিয়েছে, এবার স্পিড দেখা হচ্ছে…") }
+            // A few at a time, so that the checks do not slow each other down.
+            val firsts = merged.values.mapNotNull { m -> m.links.firstOrNull() }
+            val speed = java.util.concurrent.Executors.newFixedThreadPool(3)
+            val jobs = firsts.map { link -> speed.submit { if (!LiveScanner.smooth(link.url)) link.smooth = false } }
+            for (job in jobs) {
+                try { job.get() } catch (e: Exception) { }
+                if (isFinishing || isDestroyed) break
+            }
+            speed.shutdownNow()
+            if (isFinishing || isDestroyed) return@thread
+            for (m in merged.values) AllChannels.keepWorking(m)
+            try {
+                allCheckFile().writeText(links.filter { it.ms != Long.MAX_VALUE }
+                    .joinToString("\n") { "${it.url}\t${it.ms}\t${if (it.smooth) 1 else 0}" })
+            } catch (e: Exception) { }
+            handler.post { if (!isFinishing && !isDestroyed) applyLinks("যাচাই শেষ  •  প্রতিটা চ্যানেলে দ্রুততম লিংক আগে") }
+        }
+    }
+
+    /** Sorts each channel's links after a check; channels with no working link leave the list. */
+    private fun applyLinks(message: String) {
+        val playingUrl = currentUrl()
+        val good = ArrayList<LiveScanner.Channel>()
+        for (channel in channels) {
+            val m = merged[AllChannels.key(channel.name)] ?: continue
+            if (m.links.isEmpty()) continue
+            good.add(LiveScanner.Channel(channel.group, channel.name, m.links[0].url, channel.logo, channel.epgId))
+        }
+        if (good.size < 3) return
+        applyList(good)
+        // The link playing now keeps playing; only its number in the sorted list changes.
+        channels.getOrNull(index)?.let { c -> linksOf(c).indexOfFirst { it.url == playingUrl }.takeIf { it >= 0 }?.let { linkAt = it } }
+        notice("$message  •  ${good.size} টি চ্যানেল", 6000)
+    }
+
     private fun runChecks(items: List<LiveScanner.Channel>, parallel: Int, check: (LiveScanner.Channel) -> Unit) {
         val pool = java.util.concurrent.Executors.newFixedThreadPool(parallel)
         val tasks = items.map { channel -> pool.submit { try { check(channel) } catch (e: Exception) { } } }
@@ -510,12 +724,16 @@ class LiveServerActivity : Activity() {
     // The list shrinks to the given channels. If the one being watched is gone, the first one plays.
     private fun applyList(good: List<LiveScanner.Channel>) {
         previous = -1
-        val current = channels.getOrNull(index)?.url
+        val currentChannel = channels.getOrNull(index)
+        val current = currentChannel?.url
         channels = good
-        val at = good.indexOfFirst { it.url == current }
+        // In "সব চ্যানেল" the best link may have changed; the channel is the same one (same name).
+        val at = good.indexOfFirst { it.url == current || (allMode && it.name == currentChannel?.name) }
         index = at.coerceAtLeast(0)
         fillList()
         if (at < 0) {
+            linkAt = 0
+            autoSwitches = 0
             playUrl(good[0].url)
             announce()
         }
@@ -579,7 +797,8 @@ class LiveServerActivity : Activity() {
             map.add(-2)
         }
         // With the programme on now, where the guide has this channel.
-        fun label(i: Int) = (if (favorites.contains(channels[i].url)) "★ " else "") + channels[i].name +
+        fun label(i: Int) = (if (favorites.contains(idOf(channels[i]))) "★ " else "") + channels[i].name +
+            (linksOf(channels[i]).size.takeIf { allMode && it > 1 }?.let { "   · $it লিংক" } ?: "") +
             (Epg.current(channels[i])?.let { "\n   ▶ ${it.title}" } ?: "")
         // -4 = the filter row: OK changes it.
         if (query.isEmpty()) {
@@ -587,12 +806,12 @@ class LiveServerActivity : Activity() {
             map.add(-4)
         }
         val chosen: List<Int>? = when (listMode) {
-            1 -> channels.indices.filter { favorites.contains(channels[it].url) }
+            1 -> channels.indices.filter { favorites.contains(idOf(channels[it])) }
             2 -> {
                 val recent = try { org.json.JSONArray(prefs.getString("recent_items", "[]")) } catch (e: Exception) { org.json.JSONArray() }
                 (0 until recent.length()).mapNotNull { n ->
                     val url = recent.optJSONObject(n)?.optString("url")
-                    channels.indexOfFirst { it.url == url }.takeIf { it >= 0 }
+                    channels.indexOfFirst { idOf(it) == url }.takeIf { it >= 0 }
                 }
             }
             3 -> channels.indices.filter { sportWords.containsMatchIn(channels[it].name) || sportWords.containsMatchIn(channels[it].group) }
@@ -615,7 +834,7 @@ class LiveServerActivity : Activity() {
                 }
             }
         } else {
-            val favs = channels.indices.filter { favorites.contains(channels[it].url) }
+            val favs = channels.indices.filter { favorites.contains(idOf(channels[it])) }
             if (favs.isNotEmpty()) {
                 rows.add("▌ ★ ফেভারিট  (${favs.size})")
                 map.add(-1)
@@ -674,11 +893,11 @@ class LiveServerActivity : Activity() {
 
     private fun toggleFavorite(position: Int) {
         val channel = channels.getOrNull(position) ?: return
-        val added = favorites.add(channel.url)
-        if (!added) favorites.remove(channel.url)
+        val added = favorites.add(idOf(channel))
+        if (!added) favorites.remove(idOf(channel))
         prefs.edit().putString("fav_urls", favorites.joinToString("\n")).apply()
         // Kept with its list, so that Home can show and open it.
-        if (added) saveEntries("fav_items", entryOf(channel), null, 60) else saveEntries("fav_items", null, channel.url, 60)
+        if (added) saveEntries("fav_items", entryOf(channel), null, 60) else saveEntries("fav_items", null, idOf(channel), 60)
         val at = list.selectedItemPosition
         fillList()
         if (at >= 0) list.setSelection(at)
@@ -690,7 +909,7 @@ class LiveServerActivity : Activity() {
     private fun entryOf(channel: LiveScanner.Channel): JSONObject {
         val flags = JSONObject()
         for (name in flagNames) if (intent.getBooleanExtra(name, false)) flags.put(name, true)
-        return JSONObject().put("name", channel.name).put("url", channel.url).put("group", channel.group)
+        return JSONObject().put("name", channel.name).put("url", idOf(channel)).put("group", channel.group)
             .put("logo", channel.logo).put("res", if (channel.url == channels.getOrNull(index)?.url) shownHeight else 0).put("src", address).put("srcName", serverName).put("flags", flags)
     }
 
@@ -743,32 +962,33 @@ class LiveServerActivity : Activity() {
 
     private fun channelMenu(position: Int) {
         val channel = channels.getOrNull(position) ?: return
-        val isFavorite = favorites.contains(channel.url)
-        val options = arrayListOf(if (isFavorite) "★ ফেভারিট থেকে সরান" else "★ ফেভারিটে যোগ করুন", "চ্যানেলটি লুকান")
-        if (hidden.isNotEmpty()) options.add("লুকানো ${hidden.size}টি চ্যানেল ফেরত আনুন")
+        val isFavorite = favorites.contains(idOf(channel))
+        val options = ArrayList<Pair<String, () -> Unit>>()
+        val links = linksOf(channel)
+        if (allMode && links.size > 1) options.add("⇄ লিংক বেছে নিন (${links.size}টি)" to {
+            if (position != index) play(position)
+            chooseLink()
+        })
+        options.add((if (isFavorite) "★ ফেভারিট থেকে সরান" else "★ ফেভারিটে যোগ করুন") to { toggleFavorite(position) })
+        options.add("চ্যানেলটি লুকান" to { hideChannel(position) })
+        if (hidden.isNotEmpty()) options.add("লুকানো ${hidden.size}টি চ্যানেল ফেরত আনুন" to {
+            hidden.clear()
+            prefs.edit().putString("hidden_urls", "").apply()
+            notice("লুকানো চ্যানেল ফেরত আসবে পরের বার তালিকা খুললে", 4000)
+        })
         android.app.AlertDialog.Builder(this)
             .setTitle(channel.name)
-            .setItems(options.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> toggleFavorite(position)
-                    1 -> hideChannel(position)
-                    2 -> {
-                        hidden.clear()
-                        prefs.edit().putString("hidden_urls", "").apply()
-                        notice("লুকানো চ্যানেল ফেরত আসবে পরের বার তালিকা খুললে", 4000)
-                    }
-                }
-            }
+            .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
             .show()
     }
 
     private fun hideChannel(position: Int) {
         val channel = channels.getOrNull(position) ?: return
         if (channels.size <= 1) return
-        hidden.add(channel.url)
+        hidden.add(idOf(channel))
         prefs.edit().putString("hidden_urls", hidden.joinToString("\n")).apply()
         val current = channels.getOrNull(index)?.url
-        channels = channels.filter { it.url != channel.url }
+        channels = channels.filter { idOf(it) != idOf(channel) }
         previous = -1
         val at = channels.indexOfFirst { it.url == current }
         index = if (at >= 0) at else position.coerceAtMost(channels.size - 1)
@@ -809,6 +1029,8 @@ class LiveServerActivity : Activity() {
         rebuffered = false
         selectedAt = SystemClock.uptimeMillis()
         prefs.edit().putString(lastKey(), channel.name).apply()
+        linkAt = 0
+        autoSwitches = 0
         playUrl(channel.url)
         announce()
     }
@@ -845,10 +1067,12 @@ class LiveServerActivity : Activity() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    val url = channels.getOrNull(index)?.url ?: return
+                    val url = currentUrl() ?: return
                     handler.post {
                         if (isFinishing || isDestroyed) return@post
-                        if (jatra) showPage(url) else playInPage(url)
+                        // Another list's link for the same channel is tried before the video page.
+                        if (canAutoSwitch()) nextLink(true)
+                        else if (jatra) showPage(url) else playInPage(url)
                     }
                 }
             })
@@ -881,7 +1105,7 @@ class LiveServerActivity : Activity() {
         val now = SystemClock.uptimeMillis()
         if (now - refreshedAt < 3000) return
         refreshedAt = now
-        val url = channels.getOrNull(index)?.url ?: return
+        val url = currentUrl() ?: return
         autoRefreshedFor = ""
         notice("রিফ্রেশ হচ্ছে…", 2000)
         playUrl(url)
@@ -1075,13 +1299,19 @@ class LiveServerActivity : Activity() {
         autoRefreshedFor = ""
         val channel = channels[index]
         val quality = "   •   LIVE • HLS" + if (shownHeight > 0) " • ${shownHeight}p" else ""
-        val star = if (favorites.contains(channel.url)) "★ " else ""
+        val star = if (favorites.contains(idOf(channel))) "★ " else ""
         val clock = java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(java.util.Date())
         val (now, next) = Epg.nowAndNext(channel)
         val guide = if (now == null) "" else
             "এখন চলছে: ${now.title}  (${Epg.time(now.start)}–${Epg.time(now.end)})" +
                 (next?.let { "   •   পরে: ${it.title}  ${Epg.time(it.start)}" } ?: "") + "\n"
-        notice("${index + 1}/${channels.size}   $star${channel.name}\n" + guide +
+        val links = linksOf(channel)
+        val linkLine = if (allMode && links.isNotEmpty()) {
+            val link = links[linkAt.coerceIn(0, links.size - 1)]
+            "লিংক ${linkAt + 1}/${links.size} • ${link.source}" + (if (link.ms != Long.MAX_VALUE) " • ${link.ms} ms" else "") +
+                (if (links.size > 1) "   (▶ = পরের লিংক)" else "") + "\n"
+        } else ""
+        notice("${index + 1}/${channels.size}   $star${channel.name}\n" + guide + linkLine +
             "$serverName   •   ${channel.group}$quality   •   $clock\n" +
             "▲▼ চ্যানেল  •  ◀ লিস্ট  •  ▶ রিফ্রেশ  •  OK ধরুন: ☀  •  0: আগের চ্যানেল  •  লিস্টে OK ধরুন: ★ / লুকান", 4000)
     }
@@ -1152,6 +1382,7 @@ class LiveServerActivity : Activity() {
                 if (released) {
                     if (listOpen) hideList()
                     else if (event.keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) showList()
+                    else if (allMode && channels.getOrNull(index)?.let { linksOf(it).size } ?: 0 > 1) nextLink(false)
                     else refreshChannel()
                 }
                 return true
