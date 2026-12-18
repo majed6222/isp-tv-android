@@ -1,0 +1,200 @@
+{
+ "about": "রেডিও স্টেশনের পরিচিতি; লোগোতে চাপলে দেখায়। নতুন তথ্য যোগ করলে APK লাগে না।",
+ "stations": [
+  {
+   "match": [
+    "spice fm"
+   ],
+   "frequency": "FM 96.4",
+   "place": "ঢাকা",
+   "founded": "১ সেপ্টেম্বর ২০১৬",
+   "owner": "সিটি গ্রুপ (Spice Television Ltd)",
+   "about": "ঢাকার গানের এফএম স্টেশন, বাংলা ও ইংরেজি অনুষ্ঠান।",
+   "rjs": [
+    "Mim",
+    "Richi",
+    "Juthika",
+    "Shoaib",
+    "Rima",
+    "Apon"
+   ],
+   "shows": [
+    "Vhorer Shur",
+    "Din Jay",
+    "Songge Achi",
+    "Torker Raat",
+    "Nokkhtro Raat",
+    "Bhoot Night"
+   ],
+   "website": "https://spicefmbd.com",
+   "source": "উইকিপিডিয়া, স্টেশনের ওয়েবসাইট"
+  },
+  {
+   "match": [
+    "radio foorti",
+    "foorti"
+   ],
+   "frequency": "FM 88.0",
+   "place": "ঢাকা, চট্টগ্রাম, সিলেট ও অন্যান্য শহর",
+   "founded": "২২ সেপ্টেম্বর ২০০৬",
+   "owner": "MGH Group",
+   "about": "বাংলাদেশের প্রথম দিকের বেসরকারি এফএম রেডিও; ২৪ ঘণ্টা গান ও RJ শো।",
+   "shows": [
+    "Hello Dhaka",
+    "Dhaka Calling",
+    "Tea Stall",
+    "Night Rider",
+    "Friday Funtastic"
+   ],
+   "website": "https://radiofoorti.fm",
+   "source": "উইকিপিডিয়া"
+  },
+  {
+   "match": [
+    "radio today"
+   ],
+   "frequency": "FM 89.6",
+   "place": "ঢাকা",
+   "founded": "মে ২০০৬",
+   "about": "বাংলাদেশের প্রথম বেসরকারি এফএম রেডিও।",
+   "shows": [
+    "Morning Voice",
+    "Hoi Choi",
+    "U-Turn",
+    "Sufi Hours",
+    "Awaz"
+   ],
+   "website": "https://radiotodaybd.fm",
+   "source": "উইকিপিডিয়া, স্টেশনের ওয়েবসাইট"
+  },
+  {
+   "match": [
+    "dhaka fm"
+   ],
+   "frequency": "FM 90.4",
+   "place": "ঢাকা (নাভানা টাওয়ার, গুলশান)",
+   "founded": "১ জানুয়ারি ২০১২",
+   "about": "২৪ ঘণ্টার রেডিও, প্রতিদিন ১৯ ঘণ্টার বেশি লাইভ অনুষ্ঠান।",
+   "rjs": [
+    "Kashfia",
+    "Chhoa",
+    "Reeda",
+    "Rafi",
+    "Shanto",
+    "Kebria",
+    "Jewel",
+    "Pinky",
+    "Toya"
+   ],
+   "shows": [
+    "Wake Up Bangladesh",
+    "Midday Feels",
+    "FataFati Afternoon!",
+    "Shondhar Showdown!"
+   ],
+   "website": "https://www.dhakafm904.com",
+   "source": "উইকিপিডিয়া, স্টেশনের ওয়েবসাইট"
+  },
+  {
+   "match": [
+    "radio capital",
+    "capital fm"
+   ],
+   "frequency": "FM 94.8",
+   "place": "ঢাকা",
+   "founded": "নভেম্বর ২০১৫",
+   "owner": "ইস্ট ওয়েস্ট মিডিয়া গ্রুপ (বসুন্ধরা গ্রুপ)",
+   "shows": [
+    "Good Morning Capital",
+    "Janen Bhabi",
+    "Capital Cocktail",
+    "Capital Theatre"
+   ],
+   "website": "https://www.radiocapital.fm",
+   "source": "উইকিপিডিয়া"
+  },
+  {
+   "match": [
+    "din raat"
+   ],
+   "frequency": "FM 93.6",
+   "place": "ঢাকা",
+   "about": "লোকগান আর ফিউশন গানের রেডিও।",
+   "shows": [
+    "Rising Sun",
+    "Hello Ladies",
+    "Baul Republic",
+    "Lamp Post"
+   ],
+   "website": "https://radiodinraat.fm",
+   "source": "স্টেশনের ওয়েবসাইট"
+  },
+  {
+   "match": [
+    "বেতার",
+    "betar"
+   ],
+   "place": "সদর দপ্তর: আগারগাঁও, ঢাকা",
+   "founded": "১৬ ডিসেম্বর ১৯৩৯",
+   "owner": "বাংলাদেশ সরকার",
+   "about": "বাংলাদেশের রাষ্ট্রীয় বেতার; সারা দেশে আঞ্চলিক কেন্দ্র আছে।",
+   "website": "https://betar.gov.bd",
+   "source": "উইকিপিডিয়া"
+  },
+  {
+   "match": [
+    "jago fm"
+   ],
+   "frequency": "FM 94.4",
+   "founded": "২০১৪",
+   "about": "\"এবার জাগো\" – তরুণদের রেডিও।",
+   "source": "স্টেশনের সাউন্ডক্লাউড ও স্ট্রিমা"
+  },
+  {
+   "match": [
+    "peoples radio"
+   ],
+   "frequency": "FM 91.6",
+   "place": "ঢাকা",
+   "about": "উৎসবে আনন্দে প্রতিদিন।"
+  },
+  {
+   "match": [
+    "shadhin"
+   ],
+   "frequency": "FM 92.4",
+   "place": "ঢাকা"
+  },
+  {
+   "match": [
+    "radio bhumi"
+   ],
+   "frequency": "FM 92.8",
+   "place": "ঢাকা"
+  },
+  {
+   "match": [
+    "radio dhoni"
+   ],
+   "frequency": "FM 91.2",
+   "place": "ঢাকা"
+  },
+  {
+   "match": [
+    "purbakantho"
+   ],
+   "frequency": "FM 88.5",
+   "place": "নেত্রকোনা",
+   "about": "গ্রাম ও চরের মানুষের জন্য অলাভজনক কমিউনিটি রেডিও।",
+   "source": "Online Radio Box"
+  },
+  {
+   "match": [
+    "vivid voice"
+   ],
+   "place": "ময়মনসিংহ (অনলাইন)",
+   "about": "বিজ্ঞাপন ছাড়া ২৪/৭ গান: বাংলা, হিন্দি, ইংরেজি।",
+   "source": "Streema"
+  }
+ ]
+}

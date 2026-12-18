@@ -16,6 +16,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -61,7 +62,7 @@ import kotlin.math.sqrt
  */
 class RadioActivity : Activity() {
 
-    private class Station(val name: String, val url: String, val logo: String, val tags: String)
+    private class Station(val name: String, val url: String, val logo: String, val tags: String, val homepage: String = "")
 
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("isp_tv", Context.MODE_PRIVATE) }
@@ -72,10 +73,10 @@ class RadioActivity : Activity() {
 
     private var stations = listOf<Station>()
     private var index = -1
-    private var exo: ExoPlayer? = null
     private var song = ""
     private var schedule: JSONObject? = null
-    private val spectrum = Spectrum()
+    private var info: JSONObject? = null
+    private val spectrum get() = RadioPlayback.spectrum
     private val logos = HashMap<String, Bitmap>()
 
     private lateinit var root: LinearLayout
@@ -109,13 +110,21 @@ class RadioActivity : Activity() {
         requestedOrientation = if (hasTouch) ActivityInfo.SCREEN_ORIENTATION_FULL_USER else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         build()
         startPlayer()
+        // Android 13 and later ask before the app shows the "radio playing" notification.
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            && !prefs.getBoolean("asked_notify", false)) {
+            prefs.edit().putBoolean("asked_notify", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5)
+        }
         stateView.text = "রেডিও স্টেশন খোঁজা হচ্ছে…"
         thread {
             val found = loadStations()
             val guide = loadSchedule()
+            val about = loadJson("station_info.json")
             handler.post {
                 if (isFinishing || isDestroyed) return@post
                 schedule = guide
+                info = about
                 stations = found
                 if (found.isEmpty()) {
                     stateView.text = "কোনো রেডিও স্টেশন পাওয়া যায়নি। ইন্টারনেট দেখে আবার খুলুন।"
@@ -125,8 +134,18 @@ class RadioActivity : Activity() {
                 val favs = favorites()
                 stations = found.sortedBy { if (it.name in favs) 0 else 1 }
                 fillList()
-                val last = prefs.getString("radio_last", "")
-                play(stations.indexOfFirst { it.name == last }.coerceAtLeast(0))
+                // Back to the radio that is already playing (from Home's bar or the notification): it goes on.
+                val playingNow = if (RadioPlayback.active) stations.indexOfFirst { it.name == RadioPlayback.name } else -1
+                if (playingNow >= 0) {
+                    index = playingNow
+                    song = RadioPlayback.song
+                    showStation()
+                    fillList()
+                    list.setSelection(maxOf(0, playingNow - 3))
+                } else {
+                    val last = prefs.getString("radio_last", "")
+                    play(stations.indexOfFirst { it.name == last }.coerceAtLeast(0))
+                }
             }
         }
         handler.post(ticker)
@@ -152,7 +171,7 @@ class RadioActivity : Activity() {
                     for (i in 0 until array.length()) {
                         val item = array.optJSONObject(i) ?: continue
                         add(Station(item.optString("name").trim(), item.optString("url_resolved").ifEmpty { item.optString("url") },
-                            item.optString("favicon"), item.optString("tags")))
+                            item.optString("favicon"), item.optString("tags"), item.optString("homepage")))
                     }
                 } catch (e: Exception) {
                 }
@@ -166,9 +185,9 @@ class RadioActivity : Activity() {
             val key = AllChannels.key(station.name)
             val logo = real[key] ?: real.entries.firstOrNull { (k, _) -> k.length >= 5 && (key.startsWith(k) || k.startsWith(key)) }?.value
             when {
-                logo != null -> Station(station.name, station.url, logo, station.tags)
+                logo != null -> Station(station.name, station.url, logo, station.tags, station.homepage)
                 // A made-up picture of letters is not a logo: the app's own letter tile is shown instead.
-                station.logo.contains("ui-avatars") -> Station(station.name, station.url, "", station.tags)
+                station.logo.contains("ui-avatars") -> Station(station.name, station.url, "", station.tags, station.homepage)
                 else -> station
             }
         }
@@ -192,6 +211,129 @@ class RadioActivity : Activity() {
         val text = LiveScanner.download(address)?.takeIf { it.trimStart().startsWith("{") }
             ?: try { assets.open("radio_schedule.json").bufferedReader().use { it.readText() } } catch (e: Exception) { null }
         return try { JSONObject(text ?: return null) } catch (e: Exception) { null }
+    }
+
+    private fun loadJson(file: String): JSONObject? {
+        val address = "https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/$file"
+        val text = LiveScanner.download(address)?.takeIf { it.trimStart().startsWith("{") }
+            ?: try { assets.open(file).bufferedReader().use { it.readText() } } catch (e: Exception) { null }
+        return try { JSONObject(text ?: return null) } catch (e: Exception) { null }
+    }
+
+    /** The entry of a station in a file's "stations" list, found by a part of its name. */
+    private fun entryFor(station: Station, file: JSONObject?): JSONObject? {
+        val list = file?.optJSONArray("stations") ?: return null
+        val key = AllChannels.key(station.name)
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            val names = item.optJSONArray("match") ?: continue
+            if ((0 until names.length()).any { n -> AllChannels.key(names.optString(n)).let { it.isNotEmpty() && key.contains(it) } }) return item
+        }
+        return null
+    }
+
+    /** Today's programmes of a station, in order: time, title, and whether it is on now. */
+    private fun todaysShows(station: Station): List<Triple<String, String, Boolean>> {
+        val slots = entryFor(station, schedule)?.optJSONArray("slots") ?: return emptyList()
+        val now = Calendar.getInstance(TimeZone.getTimeZone("Asia/Dhaka"))
+        val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        val today = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")[now.get(Calendar.DAY_OF_WEEK) - 1]
+        fun minutes(text: String) = text.split(":").let { if (it.size == 2) (it[0].toIntOrNull() ?: 0) * 60 + (it[1].toIntOrNull() ?: 0) else -1 }
+        fun clock(text: String): String {
+            val m = minutes(text)
+            val h = m / 60 % 24
+            return String.format(java.util.Locale.US, "%d:%02d %s", if (h % 12 == 0) 12 else h % 12, m % 60, if (h < 12) "AM" else "PM")
+        }
+        val out = ArrayList<Pair<Int, Triple<String, String, Boolean>>>()
+        for (i in 0 until slots.length()) {
+            val slot = slots.optJSONObject(i) ?: continue
+            val on = slot.optString("days", "all")
+            if (on != "all" && !on.split(",").map { it.trim() }.contains(today)) continue
+            val from = minutes(slot.optString("from"))
+            val to = minutes(slot.optString("to"))
+            if (from < 0 || to < 0) continue
+            val running = if (to > from) minute in from until to else minute >= from || minute < to
+            out.add(from to Triple(clock(slot.optString("from")) + " – " + clock(slot.optString("to")), slot.optString("title"), running))
+        }
+        return out.sortedBy { it.first }.map { it.second }
+    }
+
+    /** The station's page: what it is, since when, its RJs, and today's programmes. */
+    private fun showInfo() {
+        val station = stations.getOrNull(index) ?: return
+        val about = entryFor(station, info)
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(20), dp(22), dp(18))
+        }
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+            clipToOutline = true
+            setImageBitmap(logos[station.logo] ?: letterTile(station.name))
+        }, LinearLayout.LayoutParams(dp(64), dp(64)))
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(text(21f, "#F5C249", true).apply { gravity = Gravity.START; text = station.name })
+        val subtitle = listOfNotNull(about?.optString("frequency")?.takeIf { it.isNotEmpty() }, about?.optString("place")?.takeIf { it.isNotEmpty() })
+            .joinToString("  •  ").ifEmpty { subtitle(station) }
+        titles.addView(text(14f, "#B9C3D6", false).apply { gravity = Gravity.START; text = subtitle })
+        head.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14) })
+        page.addView(head)
+        fun section(title: String) = page.addView(text(16f, "#F5C249", true).apply { gravity = Gravity.START; text = title }, wrap(dp(16)))
+        fun line(textValue: String, color: String = "#E6EAF2") = page.addView(text(15f, color, false).apply {
+            gravity = Gravity.START
+            maxLines = 20
+            text = textValue
+        }, wrap(dp(4)))
+        if (about != null) {
+            section("পরিচিতি")
+            about.optString("about").takeIf { it.isNotEmpty() }?.let { line(it) }
+            about.optString("founded").takeIf { it.isNotEmpty() }?.let { line("সম্প্রচার শুরু: $it") }
+            about.optString("owner").takeIf { it.isNotEmpty() }?.let { line("মালিকানা: $it") }
+            about.optJSONArray("rjs")?.let { rjs ->
+                if (rjs.length() > 0) {
+                    section("RJ")
+                    line((0 until rjs.length()).joinToString(",  ") { rjs.optString(it) })
+                }
+            }
+            about.optJSONArray("shows")?.let { shows ->
+                if (shows.length() > 0) {
+                    section("জনপ্রিয় অনুষ্ঠান")
+                    line((0 until shows.length()).joinToString(",  ") { shows.optString(it) })
+                }
+            }
+        }
+        section("আজকের অনুষ্ঠান সূচি")
+        val shows = todaysShows(station)
+        if (shows.isEmpty()) line("এই স্টেশনের সূচি এখনো যোগ হয়নি", "#8A97AD")
+        for ((time, title, now) in shows) {
+            val row = LinearLayout(this).apply {
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                if (now) background = box(Color.parseColor("#2A2614"), 10, gold)
+            }
+            row.addView(text(14f, if (now) "#F5C249" else "#9FB3D1", false).apply { gravity = Gravity.START; text = time },
+                LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT))
+            row.addView(text(15f, if (now) "#F5C249" else "#FFFFFF", now).apply { gravity = Gravity.START; text = (if (now) "▶ " else "") + title },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            page.addView(row, wrap(dp(2)))
+        }
+        val site = about?.optString("website")?.takeIf { it.isNotEmpty() } ?: station.homepage.takeIf { it.startsWith("http") }
+        site?.let { line("ওয়েবসাইট: $it", "#8A97AD") }
+        about?.optString("source")?.takeIf { it.isNotEmpty() }?.let { line("তথ্যের উৎস: $it", "#6B7891") }
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(page)
+            background = box(Color.parseColor("#F00E1A2E"), 22, Color.parseColor("#8C6F2A"), 2)
+        }
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setContentView(scroll)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val width = min(resources.displayMetrics.widthPixels - dp(24), dp(620))
+        dialog.window?.setLayout(width, (resources.displayMetrics.heightPixels * 0.85f).toInt())
+        dialog.show()
+        scroll.isFocusable = true
+        scroll.requestFocus()
     }
 
     /** The programme on now and the next one, for this station, in Bangladesh time. */
@@ -297,6 +439,12 @@ class RadioActivity : Activity() {
                 gradientRadius = dp(110).toFloat()
                 setStroke(dp(4), gold)
             }
+            // The logo opens the station's page: its history, RJs and today's programmes.
+            isFocusable = true
+            isClickable = true
+            foreground = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.TRANSPARENT) }
+            setOnFocusChangeListener { v, has -> v.alpha = if (has) 0.85f else 1f }
+            setOnClickListener { showInfo() }
         }
         nameView = text(15f, "#8A97AD", false)
         songView = text(23f, "#FFFFFF", true).apply { gravity = Gravity.START }
@@ -577,72 +725,53 @@ class RadioActivity : Activity() {
 
     // ---------------------------------------------------------------- Playing
 
-    private fun startPlayer() {
-        try {
-            // The sound passes through the spectrum on its way to the speaker, so the bars follow the music.
-            val renderers = object : DefaultRenderersFactory(this) {
-                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-                    DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(spectrum))).build()
-            }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            val player = ExoPlayer.Builder(this, renderers).build()
-            player.addListener(object : Player.Listener {
-                override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-                    // Many internet radios send the song as "Artist - Title" with the stream.
-                    val title = mediaMetadata.title?.toString()?.trim().orEmpty()
-                    val artist = mediaMetadata.artist?.toString()?.trim().orEmpty()
-                    val text = listOf(artist, title).filter { it.isNotEmpty() }.joinToString(" – ")
-                    if (text.isNotEmpty() && text != song && !junkTitle(text) && !text.equals(stations.getOrNull(index)?.name, ignoreCase = true)) {
-                        song = text
-                        showStation()
-                    }
-                }
+    // The player belongs to the whole app (RadioPlayback), so that the radio goes on when this screen is left.
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            playButton.text = if (isPlaying) "❚❚  বিরতি" else "▶  চালান"
+        }
 
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    playButton.text = if (isPlaying) "❚❚  বিরতি" else "▶  চালান"
-                }
+        override fun onPlaybackStateChanged(state: Int) {
+            stateView.text = when (state) {
+                Player.STATE_BUFFERING -> "লোড হচ্ছে…"
+                Player.STATE_READY -> "চলছে  •  ▲▼ স্টেশন বদলান  •  লোগোতে চাপুন: স্টেশনের তথ্য"
+                else -> stateView.text
+            }
+        }
 
-                override fun onPlaybackStateChanged(state: Int) {
-                    stateView.text = when (state) {
-                        Player.STATE_BUFFERING -> "লোড হচ্ছে…"
-                        Player.STATE_READY -> "চলছে  •  ▲▼ স্টেশন বদলান"
-                        else -> stateView.text
-                    }
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
-                    stateView.text = "এই স্টেশন এখন চলছে না, পরেরটা চালানো হচ্ছে…"
-                    handler.postDelayed({ if (!isFinishing && !isDestroyed) step(1) }, 2500)
-                }
-            })
-            exo = player
-        } catch (e: Exception) {
-            exo = null
+        override fun onPlayerError(error: PlaybackException) {
+            stateView.text = "এই স্টেশন এখন চলছে না, পরেরটা চালানো হচ্ছে…"
+            handler.postDelayed({ if (!isFinishing && !isDestroyed) step(1) }, 2500)
         }
     }
 
-    // Some streams send a fixed text in place of the song: the server program's own sample song
-    // ("DJ Mike Llama - Llama Whippin' Intro"), "Unknown", the address, or the station's own name.
-    private val junk = Regex("(?i)llama|whippin|winamp|shoutcast|icecast|unknown|untitled|no ?name|advert|commercial|stream ?title|^live$|^on ?air$|https?:|www\\.|\\.(mp3|aac|m3u8?)\\b|^[\\W\\d_]*$")
+    private val radioChanged: () -> Unit = {
+        if (!isFinishing && !isDestroyed) {
+            if (RadioPlayback.song != song) {
+                song = RadioPlayback.song
+                showStation()
+            }
+            if (!RadioPlayback.active && index >= 0) playButton.text = "▶  চালান"
+        }
+    }
 
-    private fun junkTitle(text: String): Boolean {
-        if (junk.containsMatchIn(text.trim())) return true
-        val station = stations.getOrNull(index)?.name.orEmpty()
-        return station.isNotEmpty() && AllChannels.key(text).let { it.isNotEmpty() && AllChannels.key(station).contains(it) }
+    private fun startPlayer() {
+        RadioPlayback.player(this)?.addListener(playerListener)
+        RadioPlayback.listen(radioChanged)
+        playButton.text = if (RadioPlayback.playing) "❚❚  বিরতি" else "▶  চালান"
     }
 
     private fun play(position: Int) {
         val station = stations.getOrNull(position) ?: return
         index = position
         song = ""
-        spectrum.reset()
         prefs.edit().putString("radio_last", station.name).apply()
         showStation()
         fillList()
         list.setSelection(maxOf(0, position - 3))
-        val player = exo ?: return
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(station.url)))
-        player.prepare()
-        player.playWhenReady = true
+        // After the radio was closed from Home or the notification, a new player is made.
+        if (RadioPlayback.player == null) startPlayer()
+        RadioPlayback.play(this, station.name, station.url, station.logo)
     }
 
     private fun step(direction: Int) {
@@ -651,8 +780,11 @@ class RadioActivity : Activity() {
     }
 
     private fun toggle() {
-        val player = exo ?: return
-        player.playWhenReady = !player.playWhenReady
+        if (!RadioPlayback.active) {
+            if (index >= 0) play(index)
+            return
+        }
+        RadioPlayback.toggle()
     }
 
     // Once a second: the clock moves the programme on; the bars are drawn about 30 times a second by their view.
@@ -688,8 +820,9 @@ class RadioActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        exo?.release()
-        exo = null
+        // The radio goes on; this screen only stops listening to it.
+        RadioPlayback.player?.removeListener(playerListener)
+        RadioPlayback.unlisten(radioChanged)
         logoPool.shutdownNow()
         super.onDestroy()
     }

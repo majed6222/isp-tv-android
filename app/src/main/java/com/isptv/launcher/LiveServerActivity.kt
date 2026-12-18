@@ -173,6 +173,8 @@ class LiveServerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A TV channel or video stops the radio that may be playing in the background.
+        RadioPlayback.stop(this)
         Config.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // A TV stays sideways; a phone may be held upright too.
@@ -347,18 +349,21 @@ class LiveServerActivity : Activity() {
         right.addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         // The information bar floats over the bottom of the picture and hides itself after a few seconds.
         message = TextView(this).apply {
-            textSize = 15f
+            textSize = 13f
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener { toggleInfo() }
             setTextColor(Color.WHITE)
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(Color.parseColor("#E6091020"))
                 cornerRadius = dp(16).toFloat()
             }
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(dp(14), dp(6), dp(14), dp(6))
             visibility = View.GONE
         }
         frame.addView(message, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
-        ).apply { setMargins(dp(16), 0, dp(16), dp(16)) })
+        ).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
         web = player
         arrange()
         setContentView(row)
@@ -1552,15 +1557,50 @@ class LiveServerActivity : Activity() {
             "লিংক ${linkAt + 1}/${links.size} • ${link.source}" + (if (link.ms != Long.MAX_VALUE) " • ${link.ms} ms" else "") +
                 (if (links.size > 1) (if (hasTouch) "   (⇄ = লিংক বদলান)" else "   (▶ = লিংক বদলান)") else "") + "\n"
         } else ""
-        notice("${index + 1}/${channels.size}   $star${channel.name}\n" + guide + linkLine +
+        fullInfo = "${index + 1}/${channels.size}   $star${channel.name}\n" + guide + linkLine +
             "$serverName   •   ${channel.group}$quality   •   $clock\n" +
-            "▲▼ চ্যানেল  •  ◀ লিস্ট  •  ▶ রিফ্রেশ  •  OK ধরুন: ☀  •  0: আগের চ্যানেল  •  লিস্টে OK ধরুন: ★ / লুকান", 4000)
+            "▲▼ চ্যানেল  •  ◀ লিস্ট  •  ▶ রিফ্রেশ  •  OK ধরুন: ☀  •  0: আগের চ্যানেল  •  লিস্টে OK ধরুন: ★ / লুকান"
+        // A short line that covers little of the picture; the full card opens on a tap (or OK on a TV).
+        val short = StringBuilder("${index + 1}  $star${channel.name}")
+        now?.let { short.append("  •  ▶ ${it.title}") }
+        if (allMode && links.size > 1) {
+            val link = links[linkAt.coerceIn(0, links.size - 1)]
+            short.append("  •  লিংক ${linkAt + 1}/${links.size}" + if (link.ms != Long.MAX_VALUE) " ${link.ms}ms" else "")
+        }
+        short.append(if (hasTouch) "   ⓘ" else "   ⓘ OK")
+        notice(short.toString(), 2500)
+        shortInfoShown = true
     }
 
     private fun notice(text: String, millis: Long) {
         noticeUntil = SystemClock.uptimeMillis() + millis
+        shortInfoShown = false
+        infoOpen = false
+        message.maxLines = 3
+        message.textSize = 13f
         message.text = text
         message.visibility = View.VISIBLE
+    }
+
+    private var fullInfo = ""
+    private var shortInfoShown = false
+    private var infoOpen = false
+
+    /** The full card of the channel: programme, link, source, clock and the remote's keys. */
+    private fun toggleInfo() {
+        if (infoOpen) {
+            infoOpen = false
+            message.visibility = View.GONE
+            return
+        }
+        if (fullInfo.isEmpty()) return
+        shortInfoShown = false
+        infoOpen = true
+        message.maxLines = 14
+        message.textSize = 15f
+        message.text = fullInfo
+        message.visibility = View.VISIBLE
+        noticeUntil = SystemClock.uptimeMillis() + 8000
     }
 
     private fun showState(status: String) {
@@ -1643,6 +1683,8 @@ class LiveServerActivity : Activity() {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 1) {
                     ignoreOkRelease = true
                     showBrightnessMode()
+                } else if (released && message.visibility == View.VISIBLE && (shortInfoShown || infoOpen)) {
+                    toggleInfo()
                 } else if (released) {
                     val player = exo
                     if (nativeOn && player != null) player.playWhenReady = !player.playWhenReady
@@ -1655,7 +1697,7 @@ class LiveServerActivity : Activity() {
                 true
             }
             KeyEvent.KEYCODE_INFO -> {
-                if (pressed && channels.isNotEmpty()) announce()
+                if (pressed && channels.isNotEmpty()) { announce(); toggleInfo() }
                 true
             }
             in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {

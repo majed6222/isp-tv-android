@@ -743,7 +743,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.39.1", sp(10f), soft))
+        chip.addView(label("  •  v2.40", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -848,6 +848,7 @@ class MainActivity : Activity() {
         root.addView(line(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
         root.addView(status)
         setContentView(root)
+        attachRadioBar()
         // The remote starts on the last channel; the screen is laid out first so that the focus sticks.
         play.post { play.requestFocus() }
         homeHandler.removeCallbacks(homeTick)
@@ -1242,7 +1243,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.39.1")
+            .setTitle("ISP TV 2.40")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1489,7 +1490,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.39.1  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.40  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -1530,6 +1531,7 @@ class MainActivity : Activity() {
         root.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         setContentView(root)
+        attachRadioBar()
         homeHandler.removeCallbacks(homeTick)
         homeHandler.post(homeTick)
         startLiveScan(false)
@@ -2152,6 +2154,7 @@ class MainActivity : Activity() {
     }
 
     private fun openSource(item: Source) {
+        RadioPlayback.stop(this)
         // A scan of the network stops when a channel is opened.
         scanRun++
         if (item == Source.YOUTUBE) {
@@ -3061,6 +3064,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         onScreen = true
+        RadioPlayback.listen(radioChanged)
         // Coming back to the app also starts on Home.
         if (reloadOnStart) {
             closePlayer()
@@ -3071,6 +3075,78 @@ class MainActivity : Activity() {
             homeHandler.removeCallbacks(homeTick)
             homeHandler.post(homeTick)
         }
+        if (webView == null) attachRadioBar()
+    }
+
+    // ---------------------------------------------------------------- The radio bar on Home
+
+    private var radioBar: View? = null
+    private val radioChanged: () -> Unit = { if (onScreen && webView == null) attachRadioBar() }
+
+    /** While a radio plays, a small bar at the bottom of Home: tap to open it, ❚❚ to pause, ✕ to stop it. */
+    private fun attachRadioBar() {
+        val content = findViewById<FrameLayout>(android.R.id.content) ?: return
+        radioBar?.let { content.removeView(it) }
+        radioBar = null
+        if (!RadioPlayback.active || webView != null) return
+        val gold = Color.parseColor("#F5C249")
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(8), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#F2121D33"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(2), Color.parseColor("#8C6F2A"))
+            }
+            elevation = dp(8).toFloat()
+            isClickable = true
+            setOnClickListener { startActivity(Intent(this@MainActivity, RadioActivity::class.java)) }
+        }
+        bar.addView(TextView(this).apply {
+            text = "♪"
+            textSize = 20f
+            setTextColor(gold)
+        })
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(TextView(this).apply {
+            text = RadioPlayback.name
+            textSize = 15f
+            maxLines = 1
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(gold)
+        })
+        words.addView(TextView(this).apply {
+            text = RadioPlayback.song.ifEmpty { if (RadioPlayback.playing) "রেডিও চলছে  •  খুলতে চাপুন" else "থেমে আছে" }
+            textSize = 12f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(Color.parseColor("#B9C3D6"))
+        })
+        bar.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+        fun button(label: String, action: () -> Unit) = TextView(this).apply {
+            text = label
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            isFocusable = true
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Color.parseColor("#3A2E12")); setStroke(dp(2), gold)
+                })
+                addState(intArrayOf(), android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            }
+            setOnClickListener { action() }
+            bar.addView(this, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }
+        button(if (RadioPlayback.playing) "❚❚" else "▶") { RadioPlayback.toggle() }
+        button("✕") { RadioPlayback.stop(this) }
+        val upright = hasTouch && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val params = FrameLayout.LayoutParams(
+            if (upright) FrameLayout.LayoutParams.MATCH_PARENT else dp(420), FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or (if (upright) Gravity.CENTER_HORIZONTAL else Gravity.END)
+        ).apply { setMargins(dp(12), 0, dp(12), if (upright) dp(78) else dp(44)) }
+        content.addView(bar, params)
+        radioBar = bar
     }
 
     private fun savedChannels() = prefs.getString("recent_items", "") + "|" + prefs.getString("fav_items", "")
@@ -3079,6 +3155,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         // A scan stops when Home is left (a channel, YouTube): it would slow what is being watched.
         onScreen = false
+        RadioPlayback.unlisten(radioChanged)
         homeHandler.removeCallbacks(homeTick)
         if (webView != null) {
             handler.removeCallbacksAndMessages(null)
