@@ -3,7 +3,8 @@
  "sources": {
   "Radio Today": "https://radiotodaybd.fm/programs",
   "Dhaka FM": "https://www.dhakafm904.com/schedule.html",
-  "Radio Din Raat": "https://radiodinraat.fm/shows/"
+  "Radio Din Raat": "https://radiodinraat.fm/shows/",
+  "বাণিজ্যিক কার্যক্রম, বাংলাদেশ বেতার": "শ্রোতার পাঠানো শুক্রবারের সূচি (১৮ ডিসেম্বর ২০২৬)"
  },
  "stations": [
   {
@@ -324,6 +325,57 @@
      "to": "06:00",
      "title": "Random Night Hour",
      "days": "all"
+    }
+   ]
+  },
+  {
+   "match": [
+    "বানিজ্যিক",
+    "বাণিজ্যিক",
+    "betar commercial"
+   ],
+   "slots": [
+    {
+     "from": "09:05",
+     "to": "09:20",
+     "title": "সুরে সুরে বাংলাদেশ (দেশের গান)",
+     "days": "fri"
+    },
+    {
+     "from": "10:00",
+     "to": "11:00",
+     "title": "গানের ডালি – কিছু কথা কিছু সুর (অনুরোধের আসর)",
+     "days": "fri"
+    },
+    {
+     "from": "12:10",
+     "to": "13:45",
+     "title": "পথের দিশা (জুম্মাবারের বিশেষ অনুষ্ঠান)",
+     "days": "fri"
+    },
+    {
+     "from": "14:30",
+     "to": "14:45",
+     "title": "গানে গানে গন্ধরাজ সুগন্ধি কেশ তেল",
+     "days": "fri"
+    },
+    {
+     "from": "15:05",
+     "to": "15:15",
+     "title": "সোয়ান পণ্য গানে বিনোদনে অনন্য (২য় ও ৪র্থ শুক্রবার)",
+     "days": "fri"
+    },
+    {
+     "from": "16:00",
+     "to": "16:30",
+     "title": "আমার গান",
+     "days": "fri"
+    },
+    {
+     "from": "17:00",
+     "to": "18:00",
+     "title": "বিশ্ববীণা",
+     "days": "fri"
     }
    ]
   }
