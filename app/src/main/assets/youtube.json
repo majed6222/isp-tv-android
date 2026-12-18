@@ -17,7 +17,7 @@
   {"group": "বাংলাদেশ নিউজ", "name": "Bangla TV", "url": "", "channelId": "UCjar4HMbjkbSu1vN1jtKiyQ"},
   {"group": "বাংলাদেশ নিউজ", "name": "SA TV", "url": "", "handle": "@SATVnews", "channelId": "UCMMCiB3he7fwFUvLBRMTaZQ"},
   {"group": "বাংলাদেশ নিউজ", "name": "Maasranga TV", "url": "", "channelId": "UCJGnNvYgPpUhd7ImU9diBSQ"},
-  {"group": "বাংলাদেশ নিউজ", "name": "Jago News", "url": "", "handle": "@JagoNews24", "channelId": "UCWJkfdG6J2HUxOHrORuHZ2g"},
+  {"group": "বাংলাদেশ নিউজ", "name": "Jago News", "url": "https://www.youtube.com/live/uw2IWv0lAFk", "handle": "@JagoNews24", "channelId": "UCWJkfdG6J2HUxOHrORuHZ2g"},
   {"group": "বাংলাদেশ নিউজ", "name": "Dhaka Post", "url": "", "channelId": "UCuzoe7B4zeAKhdhcNKsQJ1w"},
   {"group": "বাংলাদেশ নিউজ", "name": "Prothom Alo", "url": "", "handle": "@ProthomAlo", "channelId": "UCeG7m5-AJ4I0H4EIleIty4Q"},
   {"group": "বাংলাদেশ নিউজ", "name": "The Daily Star", "url": "", "channelId": "UCKSJ5rTXq-pYgAmAOhVS_zQ"},
@@ -83,5 +83,5 @@
   {"group": "English News", "name": "ABC News", "url": "https://www.youtube.com/live/KQhNZQ_Uag8", "handle": "@ABCNews", "channelId": "UCBi2mrWuNuyYy4gbM6fU18Q"},
   {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/rUIBfI8AZxM", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg"},
   {"group": "English News", "name": "Euronews", "url": "https://www.youtube.com/live/pykpO5kQJ98", "handle": "@euronews", "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q"},
-  {"group": "English News", "name": "Reuters", "url": "", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ"}
+  {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/bdrsJFlKNbs", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ"}
 ]
