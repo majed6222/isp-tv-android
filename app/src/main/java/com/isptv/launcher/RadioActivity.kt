@@ -160,7 +160,30 @@ class RadioActivity : Activity() {
                 for (channel in LiveScanner.channelsOf(source.url)) add(Station(channel.name, channel.url, channel.logo, channel.group))
             }
         }
-        return out
+        // The stations' real logos, collected from their own websites, kept in a file on GitHub.
+        val real = loadLogos()
+        return out.map { station ->
+            val key = AllChannels.key(station.name)
+            val logo = real[key] ?: real.entries.firstOrNull { (k, _) -> k.length >= 5 && (key.startsWith(k) || k.startsWith(key)) }?.value
+            when {
+                logo != null -> Station(station.name, station.url, logo, station.tags)
+                // A made-up picture of letters is not a logo: the app's own letter tile is shown instead.
+                station.logo.contains("ui-avatars") -> Station(station.name, station.url, "", station.tags)
+                else -> station
+            }
+        }
+    }
+
+    private fun loadLogos(): Map<String, String> {
+        val address = "https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/radio_logos.json"
+        val text = LiveScanner.download(address)?.takeIf { it.trimStart().startsWith("{") }
+            ?: try { assets.open("radio_logos.json").bufferedReader().use { it.readText() } } catch (e: Exception) { null }
+        return try {
+            val logos = JSONObject(text ?: return emptyMap()).optJSONObject("logos") ?: return emptyMap()
+            logos.keys().asSequence().associateWith { logos.optString(it) }.filterValues { it.startsWith("http") }
+        } catch (e: Exception) {
+            emptyMap()
+        }
     }
 
     // The programme schedule is a file on GitHub, so that it can be filled in without a new version.
@@ -568,7 +591,7 @@ class RadioActivity : Activity() {
                     val title = mediaMetadata.title?.toString()?.trim().orEmpty()
                     val artist = mediaMetadata.artist?.toString()?.trim().orEmpty()
                     val text = listOf(artist, title).filter { it.isNotEmpty() }.joinToString(" – ")
-                    if (text.isNotEmpty() && text != song && !text.equals(stations.getOrNull(index)?.name, ignoreCase = true)) {
+                    if (text.isNotEmpty() && text != song && !junkTitle(text) && !text.equals(stations.getOrNull(index)?.name, ignoreCase = true)) {
                         song = text
                         showStation()
                     }
@@ -595,6 +618,16 @@ class RadioActivity : Activity() {
         } catch (e: Exception) {
             exo = null
         }
+    }
+
+    // Some streams send a fixed text in place of the song: the server program's own sample song
+    // ("DJ Mike Llama - Llama Whippin' Intro"), "Unknown", the address, or the station's own name.
+    private val junk = Regex("(?i)llama|whippin|winamp|shoutcast|icecast|unknown|untitled|no ?name|advert|commercial|stream ?title|^live$|^on ?air$|https?:|www\\.|\\.(mp3|aac|m3u8?)\\b|^[\\W\\d_]*$")
+
+    private fun junkTitle(text: String): Boolean {
+        if (junk.containsMatchIn(text.trim())) return true
+        val station = stations.getOrNull(index)?.name.orEmpty()
+        return station.isNotEmpty() && AllChannels.key(text).let { it.isNotEmpty() && AllChannels.key(station).contains(it) }
     }
 
     private fun play(position: Int) {
