@@ -588,10 +588,19 @@ class LiveServerActivity : Activity() {
             return
         }
         val unchecked = m.links.filter { !it.checked }
-        if (unchecked.isEmpty()) {
+        // A link that answered before plays at once; the others are asked quietly for later.
+        if (unchecked.isEmpty() || m.links.any { it.checked && !it.dead }) {
             linkAt = AllChannels.best(m)
             tried.add(linkAt)
             playUrl(m.links[linkAt].url)
+            if (unchecked.isNotEmpty()) {
+                racePool?.shutdownNow()
+                val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(unchecked.size, 4))
+                racePool = pool
+                for (link in unchecked) pool.execute { probe(link) }
+                pool.shutdown()
+                linksChanged = true
+            }
             return
         }
         val id = ++probeId
@@ -607,7 +616,7 @@ class LiveServerActivity : Activity() {
             while (!pool.isTerminated) {
                 val waited = SystemClock.uptimeMillis() - begin
                 // The fastest answer is usually in within a second; slow links are not waited for long.
-                if (waited > 3500 || (waited > 1500 && m.links.any { it.checked && !it.dead })) break
+                if (waited > 3000 || (waited > 1000 && m.links.any { it.checked && !it.dead })) break
                 Thread.sleep(100)
             }
             handler.post {
