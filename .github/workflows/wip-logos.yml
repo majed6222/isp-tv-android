@@ -7,4 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/find_logos.py
+      - run: python3 tools/get_logos.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logos
+          path: out/
