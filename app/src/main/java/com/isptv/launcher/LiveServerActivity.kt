@@ -331,7 +331,14 @@ class LiveServerActivity : Activity() {
         }
         player.webViewClient = object : WebViewClient() {
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                finish()
+                // Android closed the page player (short of memory). The page goes; the viewer stays on the channels.
+                (view?.parent as? ViewGroup)?.removeView(view)
+                try { view?.destroy() } catch (e: Exception) { }
+                if (web === view) {
+                    web = null
+                    webLoaded = false
+                }
+                handler.post { if (!isFinishing && !isDestroyed) notice("এই চ্যানেল চালানো গেল না  •  ▲▼ দিয়ে অন্য চ্যানেলে যান", 5000) }
                 return true
             }
         }
@@ -490,7 +497,9 @@ class LiveServerActivity : Activity() {
         startNativePlayer()
         startChannel()
         announce()
-        if (allMode) checkAll()
+        // "সব চ্যানেল" has thousands of links: asking all of them at once slowed TV boxes to a crawl.
+        // Each channel's links are asked only when it is opened (a quick race), and the answers are kept.
+        if (allMode) notice("${channels.size} টি চ্যানেল  •  চ্যানেল চালু হলে তার দ্রুততম লিংক বেছে নেওয়া হয়", 3500)
         else if (intent.getBooleanExtra("check", false) && found.size > 1) checkChannels(found)
         handler.postDelayed(watch, 2000)
     }
@@ -586,10 +595,12 @@ class LiveServerActivity : Activity() {
             return
         }
         val id = ++probeId
+        racePool?.shutdownNow()
         exo?.stop()
         notice("${channel.name}: ${m.links.size}টি লিংকের মধ্যে দ্রুততমটা খোঁজা হচ্ছে…", 4000)
         thread {
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(unchecked.size, 12))
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(unchecked.size, 8))
+            racePool = pool
             for (link in unchecked) pool.execute { probe(link) }
             pool.shutdown()
             val begin = SystemClock.uptimeMillis()
@@ -605,8 +616,22 @@ class LiveServerActivity : Activity() {
                 tried.add(linkAt)
                 playUrl(m.links[linkAt].url)
                 announce()
+                linksChanged = true
             }
         }
+    }
+
+    private var racePool: java.util.concurrent.ExecutorService? = null
+    private var linksChanged = false
+
+    /** The answers of the links asked so far, kept for the next visit (written when the screen closes). */
+    private fun saveCheckedLinks() {
+        if (!allMode || !linksChanged) return
+        linksChanged = false
+        val checked = merged.values.flatMap { it.links }.filter { it.checked }
+        if (checked.isEmpty()) return
+        val text = checked.joinToString("\n") { "${it.url}\t${if (it.dead) -1 else it.ms}\t${if (it.smooth) 1 else 0}" }
+        thread { try { allCheckFile().writeText(text) } catch (e: Exception) { } }
     }
 
     private fun probe(link: AllChannels.Link) {
@@ -810,12 +835,12 @@ class LiveServerActivity : Activity() {
         val out = ArrayList<LiveScanner.Channel>()
         for (m in all) {
             if (saved != null) {
-                for (link in m.links) saved[link.url]?.let {
+                // Links that answered last time keep their speed; ones that did not are asked again when opened.
+                for (link in m.links) saved[link.url]?.takeIf { it.first >= 0 }?.let {
                     link.checked = true
-                    if (it.first >= 0) link.ms = it.first
+                    link.ms = it.first
                     link.smooth = it.second
                 }
-                if (AllChannels.allDead(m)) continue
             }
             merged[m.key] = m
             val c = m.channel
@@ -1027,7 +1052,7 @@ class LiveServerActivity : Activity() {
 
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val code = map[position]
-                if (code >= 0) return channelRow(code, rows[position])
+                if (code >= 0) return channelRow(code, rows[position], convertView)
                 val view = super.getView(position, null, parent) as TextView
                 view.textSize = if (code == -1) 14f else 15f
                 view.setBackgroundColor(Color.parseColor(if (code == -1) "#1D3557" else "#00000000"))
@@ -1045,61 +1070,69 @@ class LiveServerActivity : Activity() {
 
     // A channel as a card: its number, a round badge with its first letters, the name, and a second line
     // (how many links, or the programme on now). The channel playing has a gold edge.
-    private fun channelRow(i: Int, label: String): View {
+    private class RowViews(val card: LinearLayout, val number: TextView, val badge: TextView, val name: TextView, val second: TextView, val mark: TextView)
+
+    // A list of thousands of channels: a row that scrolls out of sight is reused for the next one.
+    private fun channelRow(i: Int, label: String, old: View?): View {
+        val holder = old?.tag as? RowViews
+        val view = if (holder != null) old else {
+            val card = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+            }
+            val number = TextView(this).apply { textSize = 13f }
+            card.addView(number, LinearLayout.LayoutParams(dp(34), ViewGroup.LayoutParams.WRAP_CONTENT))
+            val badge = TextView(this).apply {
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+            card.addView(badge, LinearLayout.LayoutParams(dp(34), dp(34)))
+            val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val name = TextView(this).apply { textSize = 15f; maxLines = 1 }
+            val second = TextView(this).apply { textSize = 12f; maxLines = 1; setTextColor(Color.parseColor("#9FB3D1")) }
+            words.addView(name)
+            words.addView(second)
+            card.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
+            val mark = TextView(this).apply { text = "▶"; textSize = 13f; setTextColor(gold) }
+            card.addView(mark)
+            FrameLayout(this).apply {
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                addView(card)
+                tag = RowViews(card, number, badge, name, second, mark)
+            }
+        }
+        val h = view.tag as RowViews
         val channel = channels[i]
         val playing = i == index
-        val row = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = box(Color.parseColor(if (playing) "#2A2614" else "#16233A"), 12,
-                if (playing) gold else Color.parseColor("#26385A"), if (playing) 2 else 1)
-        }
-        row.addView(TextView(this).apply {
-            text = String.format(java.util.Locale.US, "%02d", i + 1)
-            textSize = 13f
-            setTextColor(Color.parseColor(if (playing) "#F5C249" else "#8A97AD"))
-        }, LinearLayout.LayoutParams(dp(30), ViewGroup.LayoutParams.WRAP_CONTENT))
-        val letters = channel.name.split(Regex("\\s+")).filter { it.isNotEmpty() }.let { words ->
+        h.card.background = if (playing) rowPlaying else rowNormal
+        h.number.text = String.format(java.util.Locale.US, "%02d", i + 1)
+        h.number.setTextColor(if (playing) gold else Color.parseColor("#8A97AD"))
+        h.badge.text = channel.name.split(' ').filter { it.isNotEmpty() }.let { words ->
             if (words.size >= 2 && words[1].first().isLetter()) "${words[0].first()}${words[1].first()}" else channel.name.take(2)
         }.uppercase()
-        val hue = (AllChannels.key(channel.name).hashCode() and 0xFFFF) % 360f
-        row.addView(TextView(this).apply {
-            text = letters
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(Color.HSVToColor(floatArrayOf(hue, 0.6f, 0.55f)))
-            }
-        }, LinearLayout.LayoutParams(dp(34), dp(34)))
-        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val hue = (channel.name.lowercase().hashCode() and 0xFFFF) % 360f
+        h.badge.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(Color.HSVToColor(floatArrayOf(hue, 0.6f, 0.55f)))
+        }
         val lines = label.split("\n")
-        words.addView(TextView(this).apply {
-            text = lines[0].substringBefore("   · ")
-            textSize = 15f
-            maxLines = 1
-            setTextColor(if (playing) gold else Color.WHITE)
-        })
+        h.name.text = lines[0].substringBefore("   · ")
+        h.name.setTextColor(if (playing) gold else Color.WHITE)
         val links = linksOf(channel).size
         val second = listOfNotNull(
             if (allMode && links > 1) "($links লিংক)" else null,
             lines.drop(1).joinToString(" ").trim().takeIf { it.isNotEmpty() }
         ).joinToString("  ")
-        if (second.isNotEmpty()) words.addView(TextView(this).apply {
-            text = second
-            textSize = 12f
-            maxLines = 1
-            setTextColor(Color.parseColor("#9FB3D1"))
-        })
-        row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
-        if (playing) row.addView(TextView(this).apply { text = "▶"; textSize = 13f; setTextColor(gold) })
-        return FrameLayout(this).apply {
-            setPadding(dp(8), dp(3), dp(8), dp(3))
-            addView(row)
-        }
+        h.second.text = second
+        h.second.visibility = if (second.isEmpty()) View.GONE else View.VISIBLE
+        h.mark.visibility = if (playing) View.VISIBLE else View.GONE
+        return view
     }
+
+    private val rowNormal by lazy { box(Color.parseColor("#16233A"), 12, Color.parseColor("#26385A"), 1) }
+    private val rowPlaying by lazy { box(Color.parseColor("#2A2614"), 12, gold, 2) }
 
     private fun askSearch() {
         val box = android.widget.EditText(this)
@@ -1297,6 +1330,8 @@ class LiveServerActivity : Activity() {
                         if (isFinishing || isDestroyed) return@post
                         // Another list's link for the same channel is tried before the video page.
                         if (canAutoSwitch()) nextLink(true)
+                        // "সব চ্যানেল": a page player on a TV box is heavy and slow; the viewer moves on instead.
+                        else if (allMode) notice("${channels.getOrNull(index)?.name ?: ""}: কোনো লিংক এখন চলছে না  •  ▲▼ দিয়ে অন্য চ্যানেলে যান", 6000)
                         else if (jatra) showPage(url) else playInPage(url)
                     }
                 }
@@ -1700,6 +1735,8 @@ class LiveServerActivity : Activity() {
     // Leaving the app closes this screen, so that the app comes back on Home.
     override fun onStop() {
         super.onStop()
+        saveCheckedLinks()
+        racePool?.shutdownNow()
         if (!isChangingConfigurations) finish()
     }
 
