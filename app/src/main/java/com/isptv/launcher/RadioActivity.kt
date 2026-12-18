@@ -568,7 +568,7 @@ class RadioActivity : Activity() {
                     val title = mediaMetadata.title?.toString()?.trim().orEmpty()
                     val artist = mediaMetadata.artist?.toString()?.trim().orEmpty()
                     val text = listOf(artist, title).filter { it.isNotEmpty() }.joinToString(" – ")
-                    if (text.isNotEmpty() && text != song && !text.equals(stations.getOrNull(index)?.name, ignoreCase = true)) {
+                    if (text.isNotEmpty() && text != song && !junkTitle(text) && !text.equals(stations.getOrNull(index)?.name, ignoreCase = true)) {
                         song = text
                         showStation()
                     }
@@ -595,6 +595,16 @@ class RadioActivity : Activity() {
         } catch (e: Exception) {
             exo = null
         }
+    }
+
+    // Some streams send a fixed text in place of the song: the server program's own sample song
+    // ("DJ Mike Llama - Llama Whippin' Intro"), "Unknown", the address, or the station's own name.
+    private val junk = Regex("(?i)llama|whippin|winamp|shoutcast|icecast|unknown|untitled|no ?name|advert|commercial|stream ?title|^live$|^on ?air$|https?:|www\\.|\\.(mp3|aac|m3u8?)\\b|^[\\W\\d_]*$")
+
+    private fun junkTitle(text: String): Boolean {
+        if (junk.containsMatchIn(text.trim())) return true
+        val station = stations.getOrNull(index)?.name.orEmpty()
+        return station.isNotEmpty() && AllChannels.key(text).let { it.isNotEmpty() && AllChannels.key(station).contains(it) }
     }
 
     private fun play(position: Int) {

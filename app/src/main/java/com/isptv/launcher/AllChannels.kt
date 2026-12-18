@@ -15,6 +15,8 @@ object AllChannels {
     class Link(val url: String, val source: String) {
         @Volatile var ms = Long.MAX_VALUE
         @Volatile var smooth = true
+        @Volatile var checked = false
+        val dead get() = checked && ms == Long.MAX_VALUE
     }
 
     class Merged(val key: String, var channel: LiveScanner.Channel, @Volatile var links: List<Link>)
@@ -83,9 +85,17 @@ object AllChannels {
         return byKey.values.toList()
     }
 
-    /** Only working links stay, fastest first; a link that answered but buffers goes after the smooth ones. */
-    fun keepWorking(merged: Merged) {
-        merged.links = merged.links.filter { it.ms != Long.MAX_VALUE }
-            .sortedWith(compareBy<Link>({ !it.smooth }, { it.ms }))
-    }
+    /**
+     * The links' numbers stay as they are (link 12 stays link 12); this gives the order to try them in:
+     * smooth ones by speed, then ones that buffer, then ones not checked yet, dead ones last.
+     */
+    fun rank(merged: Merged): List<Int> = merged.links.indices.sortedWith(compareBy<Int>(
+        { merged.links[it].dead },
+        { !merged.links[it].checked },
+        { !merged.links[it].smooth },
+        { merged.links[it].ms }))
+
+    fun best(merged: Merged): Int = rank(merged).firstOrNull() ?: 0
+
+    fun allDead(merged: Merged) = merged.links.all { it.dead }
 }
