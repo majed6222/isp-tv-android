@@ -14,6 +14,8 @@ object Categories {
     private const val ADDRESS = "https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/categories.json"
 
     @Volatile private var rules: List<Rule> = emptyList()
+    // The order in which the sections are shown (the rules are checked in their own order).
+    @Volatile private var shown: List<String> = emptyList()
     @Volatile var other = "অন্যান্য"
         private set
 
@@ -36,6 +38,8 @@ object Categories {
             if (parsed.size < 3) return false
             rules = parsed
             other = json.optString("other").ifEmpty { "অন্যান্য" }
+            val order = json.optJSONArray("order")
+            shown = (0 until (order?.length() ?: 0)).map { order!!.optString(it) }.filter { it.isNotEmpty() }
             true
         } catch (e: Exception) {
             false
@@ -63,7 +67,10 @@ object Categories {
         }
     }
 
-    fun order(): List<String> = rules.map { it.name } + other
+    fun order(): List<String> {
+        val names = rules.map { it.name }
+        return (shown.filter { it in names } + names.filter { it !in shown } + other).distinct()
+    }
 
     /** The section of a channel: its name decides first, then the playlist's own group, then its script. */
     fun of(name: String, group: String): String {
