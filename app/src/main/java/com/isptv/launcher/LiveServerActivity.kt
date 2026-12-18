@@ -71,6 +71,9 @@ class LiveServerActivity : Activity() {
     private val merged = HashMap<String, AllChannels.Merged>()
     private var linkAt = 0
     private var linkPanel: LinearLayout? = null
+    // The sections of the list that are open (null: not decided yet), and the section titles in list order.
+    private var openGroups: HashSet<String>? = null
+    private val groupNames = ArrayList<String>()
     // The links of the channel playing that have been tried since it was chosen.
     private val tried = HashSet<Int>()
     private var probeId = 0
@@ -284,6 +287,16 @@ class LiveServerActivity : Activity() {
             setOnItemClickListener { _, _, position, _ ->
                 val code = rowChannel.getOrNull(position) ?: position
                 when {
+                    code <= -1000 -> {
+                        // A section's title opens or folds it.
+                        val group = groupNames.getOrNull(-1000 - code)
+                        if (group != null) {
+                            val open = openGroups ?: hashSetOf<String>().also { openGroups = it }
+                            if (!open.remove(group)) open.add(group)
+                            fillList()
+                            setSelection(position)
+                        }
+                    }
                     code == -3 -> askSearch()
                     code == -4 -> {
                         listMode = (listMode + 1) % modeNames.size
@@ -588,10 +601,19 @@ class LiveServerActivity : Activity() {
             return
         }
         val unchecked = m.links.filter { !it.checked }
-        if (unchecked.isEmpty()) {
+        // A link that answered before plays at once; the others are asked quietly for later.
+        if (unchecked.isEmpty() || m.links.any { it.checked && !it.dead }) {
             linkAt = AllChannels.best(m)
             tried.add(linkAt)
             playUrl(m.links[linkAt].url)
+            if (unchecked.isNotEmpty()) {
+                racePool?.shutdownNow()
+                val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(unchecked.size, 4))
+                racePool = pool
+                for (link in unchecked) pool.execute { probe(link) }
+                pool.shutdown()
+                linksChanged = true
+            }
             return
         }
         val id = ++probeId
@@ -607,7 +629,7 @@ class LiveServerActivity : Activity() {
             while (!pool.isTerminated) {
                 val waited = SystemClock.uptimeMillis() - begin
                 // The fastest answer is usually in within a second; slow links are not waited for long.
-                if (waited > 3500 || (waited > 1500 && m.links.any { it.checked && !it.dead })) break
+                if (waited > 3000 || (waited > 1000 && m.links.any { it.checked && !it.dead })) break
                 Thread.sleep(100)
             }
             handler.post {
@@ -1069,12 +1091,20 @@ class LiveServerActivity : Activity() {
                     map.add(i)
                 }
             }
+            // Sections fold like a dish box's menu: only the open ones show their channels.
+            // At first only the section of the channel playing is open.
+            if (sections && openGroups == null) openGroups = hashSetOf(channels.getOrNull(index)?.group.orEmpty())
+            val counts = HashMap<String, Int>()
+            if (sections) for (c in channels) counts[c.group] = (counts[c.group] ?: 0) + 1
+            groupNames.clear()
             for ((i, channel) in channels.withIndex()) {
                 if (sections && (i == 0 || channels[i - 1].group != channel.group)) {
-                    val count = channels.count { it.group == channel.group }
-                    rows.add("▌ ${channel.group}  ($count)")
-                    map.add(-1)
+                    val open = openGroups?.contains(channel.group) == true
+                    groupNames.add(channel.group)
+                    rows.add((if (open) "▾  " else "▸  ") + "${channel.group}  (${counts[channel.group]})")
+                    map.add(-1000 - (groupNames.size - 1))
                 }
+                if (sections && openGroups?.contains(channel.group) != true) continue
                 rows.add(if (sections) label(i) else "${label(i)}\n${channel.group}")
                 map.add(i)
             }
@@ -1087,10 +1117,12 @@ class LiveServerActivity : Activity() {
                 val code = map[position]
                 if (code >= 0) return channelRow(code, rows[position], convertView)
                 val view = super.getView(position, null, parent) as TextView
-                view.textSize = if (code == -1) 14f else 15f
-                view.setBackgroundColor(Color.parseColor(if (code == -1) "#1D3557" else "#00000000"))
+                val header = code == -1 || code <= -1000
+                view.textSize = if (code <= -1000) 16f else if (header) 14f else 15f
+                view.setBackgroundColor(Color.parseColor(if (header) "#1D3557" else "#00000000"))
+                if (code <= -1000) view.typeface = android.graphics.Typeface.DEFAULT_BOLD
                 view.setTextColor(Color.parseColor(when {
-                    code == -1 -> "#D9B56B"
+                    header -> "#D9B56B"
                     code == -4 -> "#F5C249"
                     code <= -2 -> "#9FD3FF"
                     code == index -> "#F2D18B"
@@ -1292,6 +1324,8 @@ class LiveServerActivity : Activity() {
 
     private fun showList() {
         if (channels.isEmpty()) return
+        // The section of the channel playing is open, so that the list starts on it.
+        channels.getOrNull(index)?.group?.let { openGroups?.add(it) }
         fillList()
         list.visibility = View.VISIBLE
         list.requestFocus()
