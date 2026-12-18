@@ -61,7 +61,12 @@ object AllChannels {
     private val signs = Regex("[^\\p{L}\\p{N}]")
 
     /** The same channel under slightly different names gets the same key: "Jamuna TV HD" = "JAMUNA TV". */
-    fun key(name: String): String {
+    // Worked out once per name: a list of 5000 channels asked for keys again and again froze the screen.
+    private val keys = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun key(name: String): String = keys[name] ?: makeKey(name).also { if (keys.size < 50_000) keys[name] = it }
+
+    private fun makeKey(name: String): String {
         val base = brackets.replace(name.lowercase(), " ")
         val plain = quality.replace(base, " ")
         val full = signs.replace(plain, "")
