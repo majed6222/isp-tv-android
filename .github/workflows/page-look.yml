@@ -5,15 +5,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          mkdir -p /tmp/p && cd /tmp/p
-          curl -sL -m 30 -A "Mozilla/5.0" https://bdix.pro.bd/ -o index.html
-          echo "== size $(wc -c < index.html)"
-          grep -oE '(src|href)="[^"]+\.(js|json)[^"]*"' index.html | sort -u
-          for f in $(grep -oE 'src="[^"]+\.js[^"]*"' index.html | sed 's/src="//;s/"$//'); do
-            case "$f" in http*) u="$f";; /*) u="https://bdix.pro.bd$f";; *) u="https://bdix.pro.bd/$f";; esac
-            echo "== JS $u"; curl -sL -m 30 -A "Mozilla/5.0" "$u" -o "js_$(basename "$f" | cut -c1-40)"
+          for u in https://bdix.pro.bd/live_tv_servers.json https://bdix.pro.bd/assets/live_tv_servers.json https://bdix.pro.bd/data/live_tv_servers.json; do
+            code=$(curl -sL -m 30 -A "Mozilla/5.0" -o /tmp/live.json -w "%{http_code}" "$u"); echo "== $u $code $(wc -c < /tmp/live.json)"
+            if [ "$code" = 200 ] && head -c 1 /tmp/live.json | grep -q '[\[{]'; then echo "BEGINJSON"; cat /tmp/live.json; echo; echo "ENDJSON"; break; fi
           done
-          echo "== URLS"
-          cat index.html js_* 2>/dev/null | grep -oE 'https?://[A-Za-z0-9._:/-]+|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(:[0-9]+)?' | sort -u | head -600
-          echo "== JSONS"
-          cat index.html js_* 2>/dev/null | grep -oE '["'"'"'][^"'"'"' ]+\.json["'"'"']' | sort -u
+          curl -sL -m 30 -A "Mozilla/5.0" https://bdix.pro.bd/assets/index-BfA5PaTa.js | grep -oE '.{120}live_tv_servers\.json.{80}'
