@@ -743,7 +743,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.40", sp(10f), soft))
+        chip.addView(label("  •  v2.41", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1243,7 +1243,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.40")
+            .setTitle("ISP TV 2.41")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1490,7 +1490,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.40  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.41  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -1682,12 +1682,22 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- The viewer's own playlists
 
-    private class MyList(val name: String, val url: String)
+    // hidden: no card on Home; its channels still come in "সব চ্যানেল".
+    private class MyList(val name: String, val url: String, val hidden: Boolean = false)
 
     private fun myLists(): List<MyList> {
         val array = try { JSONArray(prefs.getString("my_playlists", "[]")) } catch (e: Exception) { JSONArray() }
         val out = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-            .map { MyList(it.optString("name"), it.optString("url")) }.filter { it.url.startsWith("http") }.toMutableList()
+            .map { MyList(it.optString("name"), it.optString("url"), it.optBoolean("hidden")) }.filter { it.url.startsWith("http") }.toMutableList()
+        // Asked once: Shihab's list gives its links to "সব চ্যানেল" but has no card of its own.
+        if (!prefs.getBoolean("shihab_card_hidden", false)) {
+            prefs.edit().putBoolean("shihab_card_hidden", true).apply()
+            val shihab = Regex("(?i)shihab|শিহাব")
+            if (out.any { !it.hidden && (shihab.containsMatchIn(it.name) || shihab.containsMatchIn(it.url)) }) {
+                for (i in out.indices) if (shihab.containsMatchIn(out[i].name) || shihab.containsMatchIn(out[i].url)) out[i] = MyList(out[i].name, out[i].url, true)
+                saveMyLists(out)
+            }
+        }
         // The single link kept by older versions becomes the first card.
         val old = prefs.getString("my_playlist", "").orEmpty()
         if (old.startsWith("http") && out.none { it.url == old }) {
@@ -1700,7 +1710,7 @@ class MainActivity : Activity() {
 
     private fun saveMyLists(lists: List<MyList>) {
         val array = JSONArray()
-        for (list in lists) array.put(JSONObject().put("name", list.name).put("url", list.url))
+        for (list in lists) array.put(JSONObject().put("name", list.name).put("url", list.url).put("hidden", list.hidden))
         prefs.edit().putString("my_playlists", array.toString()).apply()
     }
 
@@ -1754,6 +1764,10 @@ class MainActivity : Activity() {
         }
         if (mine != null) {
             actions.add("✎  নাম বা লিংক বদলান" to { askPlaylist(mine) })
+            actions.add("⊘  কার্ড সরান (চ্যানেলগুলো \"সব চ্যানেল\"-এ থাকবে)" to {
+                saveMyLists(myLists().map { if (it.url == mine.url) MyList(it.name, it.url, true) else it })
+                redrawCards()
+            })
             actions.add("🗑  মুছে ফেলুন" to {
                 AlertDialog.Builder(this)
                     .setTitle("\"${mine.name}\" মুছবেন?")
@@ -1763,6 +1777,13 @@ class MainActivity : Activity() {
                     }
                     .setNegativeButton("না", null)
                     .show()
+            })
+        }
+        val hiddenLists = myLists().filter { it.hidden }
+        if (item.key == "all" && hiddenLists.isNotEmpty()) {
+            actions.add("↺  সরানো নিজের লিস্টের কার্ড ফেরত আনুন (${hiddenLists.size})" to {
+                saveMyLists(myLists().map { MyList(it.name, it.url, false) })
+                redrawCards()
             })
         }
         if (actions.isEmpty()) return
@@ -1793,7 +1814,7 @@ class MainActivity : Activity() {
         if (lists.any { isRadio(it) }) items.add(Entry("রেডিও", "FM ও অনলাইন রেডিও", "radio") {
             startActivity(Intent(this, RadioActivity::class.java))
         })
-        for (list in myLists()) items.add(Entry(list.name, "নিজের লিস্ট", "my:" + list.url) { openMyList(list) })
+        for (list in myLists().filter { !it.hidden }) items.add(Entry(list.name, "নিজের লিস্ট", "my:" + list.url) { openMyList(list) })
         // Arranged as the viewer chose; adding a link, scanning and the report stay at the end.
         val order = cardOrder()
         val natural = items.map { it.key }
