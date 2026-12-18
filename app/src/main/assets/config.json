@@ -14,5 +14,7 @@
   "notice": "",
   "update": {
     "checkHours": 0
-  }
+  },
+  "scanHours": 6,
+  "checkHours": 6
 }

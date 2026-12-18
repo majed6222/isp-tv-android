@@ -204,7 +204,8 @@ object LiveScanner {
      * Web servers on the local network: every address of the blocks that this device, its router and its
      * DNS servers are in, plus addresses that the router's DNS gives for usual TV server names.
      */
-    fun localCandidates(context: Context, known: List<Candidate>, cancelled: () -> Boolean): List<Candidate> {
+    /** wide: also the ISP's public address blocks (thousands of addresses); only for a scan the viewer asked for. */
+    fun localCandidates(context: Context, known: List<Candidate>, wide: Boolean = false, cancelled: () -> Boolean): List<Candidate> {
         val blocks = LinkedHashSet<String>()
         val hosts = LinkedHashSet<String>()
         try {
@@ -247,13 +248,14 @@ object LiveScanner {
         for (block in blocks.take(8)) for (last in 1..254) targets.add("$block.$last")
         // The provider's public address blocks (from its network number): many ISPs keep the TV server
         // there. Those addresses are mostly customers' routers, so only pages that look like live TV count.
-        val publicBlocks = provider?.let { ispBlocks(it) } ?: emptyList()
+        val publicBlocks = if (wide) provider?.let { ispBlocks(it) } ?: emptyList() else emptyList()
         val publicTargets = LinkedHashSet<String>()
         for (block in publicBlocks) for (last in 1..254) publicTargets.add("$block.$last")
         publicTargets.removeAll(targets)
         // A quick knock on each web port; only the ones that open are asked for a page later.
         val open = java.util.concurrent.ConcurrentLinkedQueue<String>()
-        val pool = Executors.newFixedThreadPool(96) { runnable -> Thread(runnable).apply { isDaemon = true } }
+        // Enough for a quick search, without taking the whole connection from what is playing.
+        val pool = Executors.newFixedThreadPool(48) { runnable -> Thread(runnable).apply { isDaemon = true } }
         for (host in targets) for (port in webPorts) pool.execute {
             if (cancelled()) return@execute
             try {

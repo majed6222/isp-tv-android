@@ -60,11 +60,15 @@ object Epg {
     }
 
     /** "T Sports HD (4)" becomes "tsports", as in build_epg.py. */
+    // Made once: building a pattern is slow, and a list can have a thousand names.
+    private val brackets = Regex("\\(.*?\\)|\\[.*?\\]")
+    private val extras = Regex("\\b(hd|fhd|uhd|sd|4k|hevc|live|tv|channel|india|in|bd|uk|usa?)\\b")
+    private val signs = Regex("[^0-9a-z]+")
+
     fun normalise(name: String): String {
-        val plain = name.lowercase().replace(Regex("\\(.*?\\)|\\[.*?\\]"), " ")
-        val short = plain.replace(Regex("\\b(hd|fhd|uhd|sd|4k|hevc|live|tv|channel|india|in|bd|uk|usa?)\\b"), " ")
-            .replace(Regex("[^0-9a-z]+"), "")
-        return if (short.length >= 3) short else plain.replace(Regex("[^0-9a-z]+"), "")
+        val plain = name.lowercase().replace(brackets, " ")
+        val short = plain.replace(extras, " ").replace(signs, "")
+        return if (short.length >= 3) short else plain.replace(signs, "")
     }
 
     private fun programmes(channel: LiveScanner.Channel): JSONArray? {

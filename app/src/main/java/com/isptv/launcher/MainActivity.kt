@@ -147,6 +147,7 @@ class MainActivity : Activity() {
     private var liveRow: LinearLayout? = null
     private var scanRun = 0
     private var scannedAt = 0L
+    @Volatile private var onScreen = true
     private var scannedKey = ""
 
     // Home header.
@@ -742,7 +743,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.38.1", sp(10f), soft))
+        chip.addView(label("  •  v2.38.2", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1241,7 +1242,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.38.1")
+            .setTitle("ISP TV 2.38.2")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1488,7 +1489,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.38.1  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.38.2  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -1990,7 +1991,11 @@ class MainActivity : Activity() {
             return
         }
         val cached = loadFound(key)
-        val fresh = !force && key == scannedKey && SystemClock.elapsedRealtime() - scannedAt < 15 * 60_000L
+        // A scan takes the connection for a while, so it runs by itself only when this network's last
+        // full scan is older than some hours (config.json "scanHours"); "আবার স্ক্যান" always runs one.
+        val lastFull = prefs.getLong("scan_time_" + Integer.toHexString(key.hashCode()), 0)
+        val fresh = !force && (key == scannedKey && SystemClock.elapsedRealtime() - scannedAt < 15 * 60_000L ||
+            System.currentTimeMillis() - lastFull < Config.number("scanHours", 6) * 3_600_000L)
         if (fresh) {
             showNetworkInfo(key, false)
             showFound(cached, foundSummary(cached), true)
@@ -2005,11 +2010,11 @@ class MainActivity : Activity() {
                 LiveScanner.parseCandidates(assets.open("bdix_live.txt").bufferedReader().use { it.readText() })
             }
             homeHandler.post { if (run == scanRun) showFound(cached, "লোকাল নেটওয়ার্ক খোঁজা হচ্ছে…", true) }
-            val local = LiveScanner.localCandidates(this, listed) { run != scanRun || isFinishing || isDestroyed }
+            val local = LiveScanner.localCandidates(this, listed, wide = force) { run != scanRun || isFinishing || isDestroyed || !onScreen }
             val candidates = (local + listed).distinctBy { it.url.lowercase() }
             val found = ArrayList<LiveScanner.Server>()
             fun snapshot() = synchronized(found) { found.sortedBy { it.name.lowercase() } }
-            LiveScanner.scan(candidates, { run != scanRun || isFinishing || isDestroyed },
+            LiveScanner.scan(candidates, { run != scanRun || isFinishing || isDestroyed || !onScreen },
                 { done, total ->
                     if (done % 10 == 0 && done < total) {
                         homeHandler.post { if (run == scanRun) showFound(snapshot(), "স্ক্যান হচ্ছে… $done/$total", true) }
@@ -2019,9 +2024,11 @@ class MainActivity : Activity() {
                     synchronized(found) { found.add(server) }
                     homeHandler.post { if (run == scanRun) showFound(snapshot(), "স্ক্যান হচ্ছে…", true) }
                 })
-            if (run == scanRun) {
+            // A scan stopped half way (Home was left) keeps the last full result.
+            if (run == scanRun && onScreen) {
                 val result = snapshot()
                 saveFound(key, result)
+                prefs.edit().putLong("scan_time_" + Integer.toHexString(key.hashCode()), System.currentTimeMillis()).apply()
                 homeHandler.post {
                     if (run == scanRun) {
                         scannedKey = key
@@ -3040,6 +3047,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        onScreen = true
         // Coming back to the app also starts on Home.
         if (reloadOnStart) {
             closePlayer()
@@ -3056,6 +3064,8 @@ class MainActivity : Activity() {
 
     // Stop the stream in the background.
     override fun onStop() {
+        // A scan stops when Home is left (a channel, YouTube): it would slow what is being watched.
+        onScreen = false
         homeHandler.removeCallbacks(homeTick)
         if (webView != null) {
             handler.removeCallbacksAndMessages(null)

@@ -444,13 +444,28 @@ class LiveServerActivity : Activity() {
         handler.postDelayed(watch, 2000)
     }
 
+    // The result of the last check of this list (the channels that passed), kept for some hours, so that
+    // opening a list again does not check hundreds of channels while one is playing.
+    private fun checkFile() = java.io.File(cacheDir, "checked_" + Integer.toHexString((address + intent.getBooleanExtra("smooth", false)).hashCode()))
+
     // Public playlists have many dead links: each is asked once, and only the ones that answer stay in the list.
     private fun checkChannels(all: List<LiveScanner.Channel>) {
         val smoothOnly = intent.getBooleanExtra("smooth", false)
+        val saved = checkFile()
+        val hours = Config.number("checkHours", 6)
+        if (saved.exists() && System.currentTimeMillis() - saved.lastModified() < hours * 3_600_000L) {
+            val passed = try { saved.readLines().toHashSet() } catch (e: Exception) { emptySet<String>() }
+            val good = all.filter { it.url in passed }
+            if (good.size >= 3) {
+                applyList(good)
+                notice("${good.size} টি চ্যানেল (শেষ যাচাইয়ের ফল)", 4000)
+                return
+            }
+        }
         notice("চ্যানেল যাচাই হচ্ছে…", 8000)
         thread {
             val alive = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-            runChecks(all, 40) { channel -> if (LiveScanner.alive(channel.url)) alive[channel.url] = true }
+            runChecks(all, 16) { channel -> if (LiveScanner.alive(channel.url)) alive[channel.url] = true }
             val answering = all.filter { alive.containsKey(it.url) }
             handler.post {
                 if (isFinishing || isDestroyed) return@post
@@ -460,13 +475,14 @@ class LiveServerActivity : Activity() {
                     return@post
                 }
                 applyList(answering)
+                if (!smoothOnly) try { saved.writeText(answering.joinToString("\n") { it.url }) } catch (e: Exception) {}
                 notice(if (smoothOnly) "${answering.size}/${all.size} চ্যানেল সাড়া দিয়েছে, এবার স্পিড দেখা হচ্ছে…"
                        else "${answering.size}/${all.size} চ্যানেল সাড়া দিয়েছে, বাকিগুলো বাদ", 6000)
             }
             if (!smoothOnly || answering.size < 3 || isFinishing || isDestroyed) return@thread
             // A few at a time, so that the checks do not slow each other down.
             val fast = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-            runChecks(answering, 6) { channel -> if (LiveScanner.smooth(channel.url)) fast[channel.url] = true }
+            runChecks(answering, 3) { channel -> if (LiveScanner.smooth(channel.url)) fast[channel.url] = true }
             val smooth = answering.filter { fast.containsKey(it.url) }
             handler.post {
                 if (isFinishing || isDestroyed) return@post
@@ -475,6 +491,7 @@ class LiveServerActivity : Activity() {
                     return@post
                 }
                 applyList(smooth)
+                try { saved.writeText(smooth.joinToString("\n") { it.url }) } catch (e: Exception) {}
                 notice("${smooth.size} টি চ্যানেল বাফার ছাড়া চলার মতো, বাকিগুলো বাদ", 8000)
             }
         }
