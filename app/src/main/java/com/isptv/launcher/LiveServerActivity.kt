@@ -71,7 +71,9 @@ class LiveServerActivity : Activity() {
     private val merged = HashMap<String, AllChannels.Merged>()
     private var linkAt = 0
     private var linkPanel: LinearLayout? = null
-    private var autoSwitches = 0
+    // The links of the channel playing that have been tried since it was chosen.
+    private val tried = HashSet<Int>()
+    private var probeId = 0
     // Brightness: touch devices change this app's window, a TV is dimmed with a black layer.
     private val hasTouch by lazy {
         packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
@@ -481,10 +483,8 @@ class LiveServerActivity : Activity() {
         index = if (wanted >= 0) wanted else channels.indexOfFirst { it.name == last }.coerceAtLeast(0)
         fillList()
         startNativePlayer()
-        playUrl(channels[index].url)
+        startChannel()
         announce()
-        linkAt = 0
-        autoSwitches = 0
         if (allMode) checkAll()
         else if (intent.getBooleanExtra("check", false) && found.size > 1) checkChannels(found)
         handler.postDelayed(watch, 2000)
@@ -558,19 +558,73 @@ class LiveServerActivity : Activity() {
         return if (links.isEmpty()) channel.url else links[linkAt.coerceIn(0, links.size - 1)].url
     }
 
-    /** A link that fails is replaced by the next one, until each link of the channel has been tried once. */
-    private fun canAutoSwitch(): Boolean {
-        if (!allMode) return false
-        val size = channels.getOrNull(index)?.let { linksOf(it).size } ?: 0
-        return size > 1 && autoSwitches < size - 1
+    private fun mergedOf(channel: LiveScanner.Channel?) = if (allMode && channel != null) merged[AllChannels.key(channel.name)] else null
+
+    /**
+     * Starts the channel at index on its best link. Links not checked yet are all asked at once (a race of
+     * a second or two); the fastest one that answers plays first, whatever its number.
+     */
+    private fun startChannel() {
+        val channel = channels.getOrNull(index) ?: return
+        val m = mergedOf(channel)
+        tried.clear()
+        if (m == null || m.links.size < 2) {
+            linkAt = 0
+            playUrl(channel.url)
+            return
+        }
+        val unchecked = m.links.filter { !it.checked }
+        if (unchecked.isEmpty()) {
+            linkAt = AllChannels.best(m)
+            tried.add(linkAt)
+            playUrl(m.links[linkAt].url)
+            return
+        }
+        val id = ++probeId
+        exo?.stop()
+        notice("${channel.name}: ${m.links.size}টি লিংকের মধ্যে দ্রুততমটা খোঁজা হচ্ছে…", 4000)
+        thread {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(unchecked.size, 12))
+            for (link in unchecked) pool.execute { probe(link) }
+            pool.shutdown()
+            val begin = SystemClock.uptimeMillis()
+            while (!pool.isTerminated) {
+                val waited = SystemClock.uptimeMillis() - begin
+                // The fastest answer is usually in within a second; slow links are not waited for long.
+                if (waited > 3500 || (waited > 1500 && m.links.any { it.checked && !it.dead })) break
+                Thread.sleep(100)
+            }
+            handler.post {
+                if (id != probeId || isFinishing || isDestroyed || channels.getOrNull(index)?.name != channel.name) return@post
+                linkAt = AllChannels.best(m)
+                tried.add(linkAt)
+                playUrl(m.links[linkAt].url)
+                announce()
+            }
+        }
     }
 
+    private fun probe(link: AllChannels.Link) {
+        try {
+            val begin = SystemClock.uptimeMillis()
+            if (LiveScanner.alive(link.url)) link.ms = SystemClock.uptimeMillis() - begin
+        } catch (e: Exception) {
+        } finally {
+            link.checked = true
+        }
+    }
+
+    /** The next link to try when one fails: the best one not tried yet (not simply the next number). */
+    private fun nextTry(): Int? {
+        val m = mergedOf(channels.getOrNull(index)) ?: return null
+        return AllChannels.rank(m).firstOrNull { it !in tried && !m.links[it].dead }
+    }
+
+    private fun canAutoSwitch(): Boolean = nextTry() != null
+
     private fun nextLink(auto: Boolean) {
-        val channel = channels.getOrNull(index) ?: return
-        val links = linksOf(channel)
-        if (links.size < 2) return
-        if (auto) autoSwitches++ else autoSwitches = 0
-        switchLink((linkAt + 1) % links.size, if (auto) "লিংক ${linkAt + 1} চলছিল না" else "")
+        val to = nextTry() ?: return
+        switchLink(to, if (auto) "লিংক ${linkAt + 1} চলছিল না" else "")
     }
 
     private fun switchLink(to: Int, why: String) {
@@ -578,6 +632,7 @@ class LiveServerActivity : Activity() {
         val links = linksOf(channel)
         if (to !in links.indices) return
         linkAt = to
+        tried.add(to)
         shownHeight = 0
         smoothSince = 0L
         rebuffered = false
@@ -597,15 +652,16 @@ class LiveServerActivity : Activity() {
 
     /** How a link did in the check: label, colour. */
     private fun grade(link: AllChannels.Link, first: Boolean): Pair<String, Int> = when {
+        link.dead -> "সাড়া নেই" to Color.parseColor("#F87171")
         link.ms == Long.MAX_VALUE -> "যাচাই হয়নি" to Color.parseColor("#94A3B8")
-        !link.smooth || link.ms > 1000 -> "ধীর" to Color.parseColor("#F87171")
         first -> "দ্রুততম" to Color.parseColor("#4ADE80")
+        !link.smooth || link.ms > 1000 -> "ধীর" to Color.parseColor("#F87171")
         else -> "ভালো" to Color.parseColor("#FACC15")
     }
 
     /** One link as a row: "1. Mrgify • 210 ms", a coloured speed and grade, a tick on the one playing. */
-    private fun linkRow(n: Int, link: AllChannels.Link, playing: Boolean, compact: Boolean, action: () -> Unit): View {
-        val (label, color) = grade(link, n == 0)
+    private fun linkRow(n: Int, link: AllChannels.Link, playing: Boolean, best: Boolean, compact: Boolean, action: () -> Unit): View {
+        val (label, color) = grade(link, best)
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(if (compact) 9 else 12), dp(14), dp(if (compact) 9 else 12))
@@ -621,7 +677,7 @@ class LiveServerActivity : Activity() {
             setOnClickListener { action() }
         }
         row.addView(TextView(this).apply {
-            text = (if (playing) "✓  " else "") + "${n + 1}. ${link.source}" + (if (link.ms != Long.MAX_VALUE) "  •  $label" else "")
+            text = (if (playing) "✓  " else "") + "লিংক ${n + 1}  •  ${link.source}" + (if (link.checked) "  •  $label" else "")
             textSize = if (compact) 14f else 16f
             maxLines = 1
             setTextColor(if (playing) gold else Color.WHITE)
@@ -650,20 +706,25 @@ class LiveServerActivity : Activity() {
             background = box(Color.parseColor("#F00E1A2E"), 20, Color.parseColor("#8C6F2A"), 2)
         }
         card.addView(TextView(this).apply {
-            text = "${channel.name}  •  ${links.size}টি লিংক (দ্রুততম আগে)"
+            text = "${channel.name}  •  ${links.size}টি লিংক (দ্রুততমটা আগে চলে)"
             textSize = 19f
             setTextColor(Color.WHITE)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
         var focus: View? = null
+        val best = mergedOf(channel)?.let { AllChannels.best(it) } ?: 0
+        val scroll = android.widget.ScrollView(this)
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(rows)
+        card.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         for ((n, link) in links.withIndex()) {
-            val row = linkRow(n, link, n == linkAt, false) {
+            val row = linkRow(n, link, n == linkAt, n == best, false) {
                 dialog.dismiss()
-                autoSwitches = 0
+                tried.clear()
                 if (n != linkAt) switchLink(n, "")
             }
-            if (n == (linkAt + 1) % links.size) focus = row
-            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+            if (n == linkAt) focus = row
+            rows.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         }
         card.addView(TextView(this).apply {
             text = if (hasTouch) "ট্যাপ করলে ওই লিংক চলবে  •  আটকালে নিজে পরেরটায় যায়" else "OK = এই লিংক চালান  •  লিংক আটকালে নিজে পরেরটায় যায়"
@@ -674,7 +735,7 @@ class LiveServerActivity : Activity() {
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         dialog.setContentView(card)
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout(dp(if (hasTouch) 340 else 520), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.window?.setLayout(dp(if (hasTouch) 340 else 560), ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.show()
         focus?.requestFocus()
     }
@@ -690,19 +751,23 @@ class LiveServerActivity : Activity() {
         }
         panel.visibility = View.VISIBLE
         panel.addView(TextView(this).apply {
-            text = "⇄  লিংক বেছে নিন (দ্রুততম আগে)"
+            text = "⇄  লিংক বেছে নিন  •  ${links.size}টি (দ্রুততমটা চলছে)"
             textSize = 15f
             setTextColor(Color.WHITE)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
-        for ((n, link) in links.take(4).withIndex()) {
-            panel.addView(linkRow(n, link, n == linkAt, true) {
-                autoSwitches = 0
+        val m = mergedOf(channels.getOrNull(index)) ?: return
+        val order = AllChannels.rank(m)
+        val shown = (listOf(linkAt) + order.filter { it != linkAt }).take(3).sortedBy { order.indexOf(it) }
+        for (n in shown) {
+            val link = links[n]
+            panel.addView(linkRow(n, link, n == linkAt, n == order.first(), true) {
+                tried.clear()
                 if (n != linkAt) switchLink(n, "")
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         }
-        if (links.size > 4) panel.addView(TextView(this).apply {
-            text = "আরও ${links.size - 4}টি লিংক: ⇄ চাপুন"
+        if (links.size > 3) panel.addView(TextView(this).apply {
+            text = "আরও ${links.size - 3}টি লিংক: ⇄ চাপুন"
             textSize = 12f
             setTextColor(Color.parseColor("#8A97AD"))
             setPadding(0, dp(6), 0, 0)
@@ -738,13 +803,16 @@ class LiveServerActivity : Activity() {
         val out = ArrayList<LiveScanner.Channel>()
         for (m in all) {
             if (saved != null) {
-                for (link in m.links) saved[link.url]?.let { link.ms = it.first; link.smooth = it.second }
-                AllChannels.keepWorking(m)
-                if (m.links.isEmpty()) continue
+                for (link in m.links) saved[link.url]?.let {
+                    link.checked = true
+                    if (it.first >= 0) link.ms = it.first
+                    link.smooth = it.second
+                }
+                if (AllChannels.allDead(m)) continue
             }
             merged[m.key] = m
             val c = m.channel
-            out.add(LiveScanner.Channel(c.group, c.name, m.links[0].url, c.logo, c.epgId))
+            out.add(LiveScanner.Channel(c.group, c.name, m.links[AllChannels.best(m)].url, c.logo, c.epgId))
         }
         return out.sortedBy { order.indexOf(it.group).let { n -> if (n < 0) order.size else n } }
     }
@@ -779,12 +847,8 @@ class LiveServerActivity : Activity() {
         notice("${channels.size} টি চ্যানেলের ${links.size}টি লিংক যাচাই হচ্ছে…", 8000)
         thread {
             val pool = java.util.concurrent.Executors.newFixedThreadPool(16)
-            val tasks = links.map { link ->
-                pool.submit {
-                    val start = SystemClock.uptimeMillis()
-                    if (LiveScanner.alive(link.url)) link.ms = SystemClock.uptimeMillis() - start
-                }
-            }
+            // Links already asked (the channel being watched) are not asked again.
+            val tasks = links.filter { !it.checked }.map { link -> pool.submit { probe(link) } }
             for (task in tasks) {
                 try { task.get() } catch (e: Exception) { }
                 if (isFinishing || isDestroyed) break
@@ -797,10 +861,9 @@ class LiveServerActivity : Activity() {
                 handler.post { if (!isFinishing && !isDestroyed) notice("যাচাইয়ে খুব কম লিংক সাড়া দিয়েছে, পুরো তালিকা রাখা হলো", 5000) }
                 return@thread
             }
-            for (m in merged.values) AllChannels.keepWorking(m)
             handler.post { if (!isFinishing && !isDestroyed) applyLinks("$working/${links.size} লিংক সাড়া দিয়েছে, এবার স্পিড দেখা হচ্ছে…") }
             // A few at a time, so that the checks do not slow each other down.
-            val firsts = merged.values.mapNotNull { m -> m.links.firstOrNull() }
+            val firsts = merged.values.mapNotNull { m -> m.links.getOrNull(AllChannels.best(m))?.takeIf { !it.dead } }
             val speed = java.util.concurrent.Executors.newFixedThreadPool(3)
             val jobs = firsts.map { link -> speed.submit { if (!LiveScanner.smooth(link.url)) link.smooth = false } }
             for (job in jobs) {
@@ -809,28 +872,27 @@ class LiveServerActivity : Activity() {
             }
             speed.shutdownNow()
             if (isFinishing || isDestroyed) return@thread
-            for (m in merged.values) AllChannels.keepWorking(m)
             try {
-                allCheckFile().writeText(links.filter { it.ms != Long.MAX_VALUE }
-                    .joinToString("\n") { "${it.url}\t${it.ms}\t${if (it.smooth) 1 else 0}" })
+                // Dead links are kept too (-1), so that a link added to a list later is still asked.
+                allCheckFile().writeText(links.filter { it.checked }
+                    .joinToString("\n") { "${it.url}\t${if (it.dead) -1 else it.ms}\t${if (it.smooth) 1 else 0}" })
             } catch (e: Exception) { }
-            handler.post { if (!isFinishing && !isDestroyed) applyLinks("যাচাই শেষ  •  প্রতিটা চ্যানেলে দ্রুততম লিংক আগে") }
+            handler.post { if (!isFinishing && !isDestroyed) applyLinks("যাচাই শেষ  •  প্রতিটা চ্যানেল দ্রুততম লিংকে চলবে") }
         }
     }
 
     /** Sorts each channel's links after a check; channels with no working link leave the list. */
     private fun applyLinks(message: String) {
-        val playingUrl = currentUrl()
         val good = ArrayList<LiveScanner.Channel>()
         for (channel in channels) {
             val m = merged[AllChannels.key(channel.name)] ?: continue
-            if (m.links.isEmpty()) continue
-            good.add(LiveScanner.Channel(channel.group, channel.name, m.links[0].url, channel.logo, channel.epgId))
+            if (AllChannels.allDead(m)) continue
+            good.add(LiveScanner.Channel(channel.group, channel.name, m.links[AllChannels.best(m)].url, channel.logo, channel.epgId))
         }
         if (good.size < 3) return
+        // The link playing now keeps playing (its number does not change).
         applyList(good)
-        // The link playing now keeps playing; only its number in the sorted list changes.
-        channels.getOrNull(index)?.let { c -> linksOf(c).indexOfFirst { it.url == playingUrl }.takeIf { it >= 0 }?.let { linkAt = it } }
+        fillLinkPanel()
         notice("$message  •  ${good.size} টি চ্যানেল", 6000)
     }
 
@@ -855,9 +917,7 @@ class LiveServerActivity : Activity() {
         index = at.coerceAtLeast(0)
         fillList()
         if (at < 0) {
-            linkAt = 0
-            autoSwitches = 0
-            playUrl(good[0].url)
+            startChannel()
             announce()
         }
     }
@@ -1211,9 +1271,7 @@ class LiveServerActivity : Activity() {
         rebuffered = false
         selectedAt = SystemClock.uptimeMillis()
         prefs.edit().putString(lastKey(), channel.name).apply()
-        linkAt = 0
-        autoSwitches = 0
-        playUrl(channel.url)
+        startChannel()
         announce()
     }
 
