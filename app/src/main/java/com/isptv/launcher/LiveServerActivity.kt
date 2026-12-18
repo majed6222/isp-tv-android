@@ -108,7 +108,7 @@ class LiveServerActivity : Activity() {
     // Which channels the list shows: 0 all, 1 favourites, 2 recently watched, 3 sports.
     private var listMode = 0
     private val modeNames = listOf("সব", "ফেভারিট", "সম্প্রতি", "খেলা")
-    private val sportWords = Regex("sport|খেলা|cricket|football|soccer|t ?sports|gazi|ten ?\\d|espn|eurosport|bein|ptv sports|a sports|willow", RegexOption.IGNORE_CASE)
+    private val sportWords = Regex("sport|খেলা|স্পোর্টস|cricket|football|soccer|t ?sports|gazi|ten ?\\d|espn|eurosport|bein|ptv sports|a sports|willow", RegexOption.IGNORE_CASE)
     private var previous = -1
     private var shownHeight = 0
     // A channel goes to "recently watched" only once it really plays.
@@ -474,7 +474,7 @@ class LiveServerActivity : Activity() {
         }
         if (sections && intent.getBooleanExtra("languages", false)) {
             // A very large list: only Bangla, Hindi and English channels are kept.
-            val wanted = found.filter { it.group in listOf("বাংলা", "হিন্দি", "ইংলিশ") }
+            val wanted = found.filter { it.group != Categories.other }
             if (wanted.isNotEmpty()) found = wanted
         }
         // Channels hidden by the viewer stay out, unless every channel would be gone.
@@ -781,6 +781,8 @@ class LiveServerActivity : Activity() {
 
     /** Every public playlist (not the radio ones) is read, a few at a time, then put together. */
     private fun loadAll(): List<LiveScanner.Channel> {
+        // The newest sections from GitHub first, so that this list is sorted by them.
+        Categories.refresh(this)
         val sources = AllChannels.sources(this).filter { !it.radio }
         val results = arrayOfNulls<List<LiveScanner.Channel>>(sources.size)
         val done = java.util.concurrent.atomic.AtomicInteger()
@@ -790,7 +792,7 @@ class LiveServerActivity : Activity() {
                 var found = try { categorize(LiveScanner.channelsOf(source.url)) } catch (e: Exception) { emptyList() }
                 if (source.languages) {
                     // A very large list: only Bangla, Hindi and English channels are kept.
-                    val wanted = found.filter { it.group in listOf("বাংলা", "হিন্দি", "ইংলিশ") }
+                    val wanted = found.filter { it.group != Categories.other }
                     if (wanted.isNotEmpty()) found = wanted
                 }
                 results[n] = found
@@ -804,7 +806,7 @@ class LiveServerActivity : Activity() {
         // The result of the last check: dead links left out, the rest fastest first.
         val saved = checkedLinks()
         merged.clear()
-        val order = listOf("বাংলা", "হিন্দি", "ইংলিশ", "খেলা", "কিডস", "ধর্মীয়", "মিউজিক", "রেডিও", "অন্যান্য")
+        val order = Categories.order()
         val out = ArrayList<LiveScanner.Channel>()
         for (m in all) {
             if (saved != null) {
@@ -929,32 +931,10 @@ class LiveServerActivity : Activity() {
 
     // Channels are sorted into Bangla, Hindi, English, then by topic. The playlist's own group and the name decide.
     private fun categorize(all: List<LiveScanner.Channel>): List<LiveScanner.Channel> {
-        val order = listOf("বাংলা", "হিন্দি", "ইংলিশ", "খেলা", "কিডস", "ধর্মীয়", "মিউজিক", "রেডিও", "অন্যান্য")
-        val bangla = Regex("(?i)\\b(ntv|rtv|somoy|jamuna|channel ?i|ekattor|atn|gazi|t ?sports|btv|bangladesh|maasranga|boishakhi|deepto|independent|dbc|news ?24|desh|bangla|kolkata|jalsha|sangeet|akash|ghanta|ananda|r plus|channel ?9|nagorik|ekushey|asian|mytv|my tv|sa tv|bijoy|banglavision|bangla ?vision|ekhon|mohona|duronto|nexus|tara|zee bangla|colors bangla|sun bangla|jago|kalbela|protidiner|chorki|toffee|bd)\\b")
-        val hindi = Regex("(?i)\\b(hindi|zee tv|star plus|sony|sab|colors|aaj ?tak|india ?tv|republic|ndtv|abp news|news ?18|dd|&tv|bharat|zing|b4u|sahara|tv9|dangal|sun neo|big magic|bollywood|and tv|movies ok|zee cinema|star gold|cartoon network hindi)\\b")
-        val english = Regex("(?i)\\b(bbc|cnn|al jazeera|sky|dw|france ?24|bloomberg|wion|cna|trt|nhk|euronews|cbs|abc|nbc|fox|hbo|discovery|nat ?geo|national geographic|espn|english|cnbc|rt|presstv|press tv|tnt|axn|animal planet|history|travelxp|fashion|food)\\b")
-        fun kind(channel: LiveScanner.Channel): String {
-            val group = channel.group.lowercase().trim()
-            val name = channel.name
-            return when {
-                Regex("[\\u0980-\\u09FF]").containsMatchIn(name) -> "বাংলা"
-                Regex("[\\u0900-\\u097F]").containsMatchIn(name) -> "হিন্দি"
-                group == "bangla" || group == "bangladesh" || group == "indian bangla" -> "বাংলা"
-                group == "hindi" || group == "india" -> "হিন্দি"
-                group == "english" -> "ইংলিশ"
-                bangla.containsMatchIn(name) -> "বাংলা"
-                hindi.containsMatchIn(name) -> "হিন্দি"
-                english.containsMatchIn(name) -> "ইংলিশ"
-                group in listOf("sports", "cricket", "football") -> "খেলা"
-                group == "kids" -> "কিডস"
-                group == "religious" -> "ধর্মীয়"
-                group == "music" -> "মিউজিক"
-                group == "radio" -> "রেডিও"
-                else -> "অন্যান্য"
-            }
-        }
-        return all.map { LiveScanner.Channel(kind(it), it.name, it.url, it.logo, it.epgId) }
-            .sortedBy { order.indexOf(it.group) }
+        Categories.load(this)
+        val order = Categories.order()
+        return all.map { LiveScanner.Channel(Categories.of(it.name, it.group), it.name, it.url, it.logo, it.epgId) }
+            .sortedBy { order.indexOf(it.group).let { n -> if (n < 0) order.size else n } }
     }
 
     // The playlist's own groups are kept. A channel listed twice (once in "ALL CHANNELS") shows once, in its own group.

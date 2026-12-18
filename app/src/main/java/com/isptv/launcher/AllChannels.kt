@@ -38,9 +38,19 @@ object AllChannels {
         } catch (e: Exception) {
             emptyList()
         }
-        return parse(prefs.getString("playlists_json", null)).ifEmpty {
+        val public = parse(prefs.getString("playlists_json", null)).ifEmpty {
             parse(context.assets.open("playlists.json").bufferedReader().use { it.readText() })
         }
+        // The viewer's own playlists (added with "লিংক যোগ করুন") join "সব চ্যানেল" too.
+        val own = try {
+            val array = JSONArray(prefs.getString("my_playlists", "[]"))
+            (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                .filter { it.optString("url").startsWith("http") && !LiveScanner.isPlatform(it.optString("url")) }
+                .map { Source(it.optString("name").ifEmpty { "নিজের লিস্ট" }, it.optString("url"), false, false) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        return own + public.filter { p -> own.none { it.url == p.url } }
     }
 
     fun address() = ADDRESS
