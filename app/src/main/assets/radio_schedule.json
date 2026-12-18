@@ -1,17 +1,331 @@
 {
-  "about": "রেডিওর অনুষ্ঠান সূচি। সময় বাংলাদেশের (Asia/Dhaka)। days: all অথবা sun,mon,tue,wed,thu,fri,sat। match: স্টেশনের নামের অংশ।",
-  "example": {
-    "match": [
-      "spice fm"
-    ],
-    "slots": [
-      {
-        "from": "07:00",
-        "to": "10:00",
-        "title": "অনুষ্ঠানের নাম",
-        "days": "all"
-      }
-    ]
+ "about": "রেডিওর অনুষ্ঠান সূচি, স্টেশনগুলোর নিজের ওয়েবসাইট থেকে নেওয়া। সময় বাংলাদেশের। days: all অথবা sun,mon,tue,wed,thu,fri,sat। match: স্টেশনের নামের অংশ।",
+ "sources": {
+  "Radio Today": "https://radiotodaybd.fm/programs",
+  "Dhaka FM": "https://www.dhakafm904.com/schedule.html",
+  "Radio Din Raat": "https://radiodinraat.fm/shows/"
+ },
+ "stations": [
+  {
+   "match": [
+    "radio today"
+   ],
+   "slots": [
+    {
+     "from": "03:00",
+     "to": "07:00",
+     "title": "Mixed Matched Music",
+     "days": "all"
+    },
+    {
+     "from": "07:00",
+     "to": "07:20",
+     "title": "বাংলাদেশ বেতারের খবর",
+     "days": "all"
+    },
+    {
+     "from": "07:20",
+     "to": "08:45",
+     "title": "গান",
+     "days": "all"
+    },
+    {
+     "from": "08:45",
+     "to": "09:00",
+     "title": "সকালের খবর",
+     "days": "all"
+    },
+    {
+     "from": "09:00",
+     "to": "12:00",
+     "title": "Morning Voice",
+     "days": "all"
+    },
+    {
+     "from": "12:00",
+     "to": "13:45",
+     "title": "Hoi Choi",
+     "days": "all"
+    },
+    {
+     "from": "13:45",
+     "to": "14:00",
+     "title": "দুপুরের খবর",
+     "days": "all"
+    },
+    {
+     "from": "14:00",
+     "to": "17:00",
+     "title": "Hoi Choi",
+     "days": "all"
+    },
+    {
+     "from": "17:00",
+     "to": "18:45",
+     "title": "U-Turn",
+     "days": "all"
+    },
+    {
+     "from": "18:45",
+     "to": "19:10",
+     "title": "সন্ধ্যার খবর",
+     "days": "all"
+    },
+    {
+     "from": "19:10",
+     "to": "21:45",
+     "title": "U-Turn",
+     "days": "all"
+    },
+    {
+     "from": "21:45",
+     "to": "22:00",
+     "title": "দিনশেষের খবর",
+     "days": "all"
+    },
+    {
+     "from": "22:00",
+     "to": "00:00",
+     "title": "Sufi Hours",
+     "days": "all"
+    },
+    {
+     "from": "00:00",
+     "to": "03:00",
+     "title": "Awaz (লোকগান)",
+     "days": "all"
+    }
+   ]
   },
-  "stations": []
+  {
+   "match": [
+    "dhaka fm"
+   ],
+   "slots": [
+    {
+     "from": "08:00",
+     "to": "11:00",
+     "title": "Wake Up Bangladesh",
+     "days": "sun,mon,tue,wed,thu"
+    },
+    {
+     "from": "11:00",
+     "to": "14:00",
+     "title": "Midday Feels",
+     "days": "sun,mon,tue,wed,thu"
+    },
+    {
+     "from": "14:00",
+     "to": "17:00",
+     "title": "FataFati Afternoon!",
+     "days": "sun,mon,tue,wed,thu"
+    },
+    {
+     "from": "17:00",
+     "to": "20:30",
+     "title": "Shondhar Showdown!",
+     "days": "sun,mon,tue,wed,thu"
+    },
+    {
+     "from": "23:00",
+     "to": "01:00",
+     "title": "Secrets",
+     "days": "sun"
+    },
+    {
+     "from": "23:00",
+     "to": "01:00",
+     "title": "Be Positive",
+     "days": "mon"
+    },
+    {
+     "from": "23:00",
+     "to": "01:00",
+     "title": "Mojo FM Dosti",
+     "days": "tue"
+    },
+    {
+     "from": "23:00",
+     "to": "01:00",
+     "title": "Jibon Golpo",
+     "days": "wed"
+    },
+    {
+     "from": "23:00",
+     "to": "01:00",
+     "title": "Bhalobashar Bangladesh",
+     "days": "thu"
+    },
+    {
+     "from": "08:00",
+     "to": "12:00",
+     "title": "Back to Back Music",
+     "days": "fri"
+    },
+    {
+     "from": "12:00",
+     "to": "14:30",
+     "title": "Easy Diney Busy",
+     "days": "fri"
+    },
+    {
+     "from": "15:00",
+     "to": "16:00",
+     "title": "Music Buzz",
+     "days": "fri"
+    },
+    {
+     "from": "16:00",
+     "to": "17:00",
+     "title": "Back to Back Music",
+     "days": "fri"
+    },
+    {
+     "from": "17:00",
+     "to": "18:00",
+     "title": "Book Hour",
+     "days": "fri"
+    },
+    {
+     "from": "08:00",
+     "to": "12:00",
+     "title": "Campus Connection",
+     "days": "sat"
+    },
+    {
+     "from": "12:00",
+     "to": "14:30",
+     "title": "Easy Diney Busy",
+     "days": "sat"
+    },
+    {
+     "from": "15:00",
+     "to": "16:00",
+     "title": "Music Buzz",
+     "days": "sat"
+    },
+    {
+     "from": "16:00",
+     "to": "20:30",
+     "title": "Back to Back Music",
+     "days": "sat"
+    },
+    {
+     "from": "21:00",
+     "to": "23:00",
+     "title": "Back to Back Music",
+     "days": "sat"
+    },
+    {
+     "from": "23:00",
+     "to": "01:00",
+     "title": "Total Toya",
+     "days": "sat"
+    }
+   ]
+  },
+  {
+   "match": [
+    "din raat"
+   ],
+   "slots": [
+    {
+     "from": "06:00",
+     "to": "07:00",
+     "title": "Soul Factory",
+     "days": "all"
+    },
+    {
+     "from": "07:00",
+     "to": "08:00",
+     "title": "Soul Factory • বেতারের খবর",
+     "days": "all"
+    },
+    {
+     "from": "08:00",
+     "to": "09:00",
+     "title": "Rising Sun • Request Hour",
+     "days": "all"
+    },
+    {
+     "from": "09:00",
+     "to": "10:00",
+     "title": "Rising Sun • Breakfast Hour",
+     "days": "all"
+    },
+    {
+     "from": "10:00",
+     "to": "11:00",
+     "title": "Rising Sun • Baul Republic",
+     "days": "all"
+    },
+    {
+     "from": "11:00",
+     "to": "12:00",
+     "title": "Rising Sun • Matir Tane Bangla Gaane",
+     "days": "all"
+    },
+    {
+     "from": "12:00",
+     "to": "14:00",
+     "title": "Hello Ladies • Baul Republic",
+     "days": "all"
+    },
+    {
+     "from": "14:00",
+     "to": "15:00",
+     "title": "Hello Ladies • Country Counters",
+     "days": "all"
+    },
+    {
+     "from": "15:00",
+     "to": "16:00",
+     "title": "Soul Songs",
+     "days": "all"
+    },
+    {
+     "from": "16:00",
+     "to": "17:00",
+     "title": "Kotha Kom Gaan Beshi",
+     "days": "all"
+    },
+    {
+     "from": "17:00",
+     "to": "18:00",
+     "title": "Matir Tane Bangla Gaane",
+     "days": "all"
+    },
+    {
+     "from": "18:00",
+     "to": "20:00",
+     "title": "93.6 Sports Feed",
+     "days": "all"
+    },
+    {
+     "from": "20:00",
+     "to": "21:00",
+     "title": "বাংলাদেশ বেতারের খবর",
+     "days": "all"
+    },
+    {
+     "from": "21:00",
+     "to": "22:00",
+     "title": "Bangla Hat-trick",
+     "days": "all"
+    },
+    {
+     "from": "22:00",
+     "to": "02:00",
+     "title": "Lamp Post",
+     "days": "all"
+    },
+    {
+     "from": "02:00",
+     "to": "06:00",
+     "title": "Random Night Hour",
+     "days": "all"
+    }
+   ]
+  }
+ ]
 }
