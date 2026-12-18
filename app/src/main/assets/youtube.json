@@ -50,7 +50,7 @@
   {"group": "কলকাতা নিউজ", "name": "Calcutta News", "url": "https://www.youtube.com/live/jct0EvU-wt8", "channelId": "UCJ3I6MHOz5exARlTW_meOGQ"},
   {"group": "কলকাতা নিউজ", "name": "Anandabazar Patrika", "url": "", "channelId": "UCESY9RzEDPsb9lRLMxAirwQ"},
   {"group": "স্পোর্টস", "name": "Sports Central", "url": "https://www.youtube.com/live/oiwAHRHrDo4", "channelId": "UC-fzWbU1zavz77kP1gPPdSg"},
-  {"group": "স্পোর্টস", "name": "T Sports", "url": "https://www.youtube.com/live/LYLCNMSuU64", "handle": "@TSportsBD", "channelId": "UC2t9imwIR7xlDfma3CmRKJQ"},
+  {"group": "স্পোর্টস", "name": "T Sports", "url": "", "handle": "@TSportsBD", "channelId": "UC2t9imwIR7xlDfma3CmRKJQ"},
   {"group": "স্পোর্টস", "name": "Gazi TV Sports", "url": "", "handle": "@GTVSportsBD", "channelId": "UCXuHIkEezOy_b1pnkN0-TIg"},
   {"group": "স্পোর্টস", "name": "Bangladesh Cricket", "url": "", "channelId": "UC0gsMYK1dqQ5KqOQfavVNkg"},
   {"group": "বিনোদন", "name": "Rtv", "url": "https://www.youtube.com/live/QPznOv9g7fM", "channelId": "UCR0hSGudjeZfnGL3uodU9Sw"},
@@ -83,5 +83,5 @@
   {"group": "English News", "name": "ABC News", "url": "https://www.youtube.com/live/KQhNZQ_Uag8", "handle": "@ABCNews", "channelId": "UCBi2mrWuNuyYy4gbM6fU18Q"},
   {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/7r0nbR3nnaA", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg"},
   {"group": "English News", "name": "Euronews", "url": "https://www.youtube.com/live/pykpO5kQJ98", "handle": "@euronews", "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q"},
-  {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/FfvIRwp6E5Y", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ"}
+  {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/CChsouWNcSA", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ"}
 ]
