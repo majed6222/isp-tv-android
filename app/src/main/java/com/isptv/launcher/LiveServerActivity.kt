@@ -70,6 +70,7 @@ class LiveServerActivity : Activity() {
     private var allMode = false
     private val merged = HashMap<String, AllChannels.Merged>()
     private var linkAt = 0
+    private var homeAskedAt = 0L
     private var linkPanel: LinearLayout? = null
     // The sections of the list that are open (null: not decided yet), and the section titles in list order.
     private var openGroups: HashSet<String>? = null
@@ -178,6 +179,9 @@ class LiveServerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A fault is written down and the app goes on, in place of closing.
+        CrashGuard.install(this)
+        if (BuildConfigVersion.name.isEmpty()) BuildConfigVersion.name = try { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() } catch (e: Exception) { "" }
         // A TV channel or video stops the radio that may be playing in the background.
         RadioPlayback.stop(this)
         Config.init(this)
@@ -252,6 +256,11 @@ class LiveServerActivity : Activity() {
                     textSize = 18f
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
+                    // Touch only: the remote's focus must never land here. On a TV box that reports a
+                    // touch screen, ◀/▼ in the list moved onto these buttons and OK pressed ⌂, which
+                    // closed the screen (found by the emulator stress test, 5–11 times in 60 rounds).
+                    isFocusable = false
+                    isFocusableInTouchMode = false
                     setOnClickListener { action() }
                 }, LinearLayout.LayoutParams(dp(48), dp(56)))
             }
@@ -271,7 +280,15 @@ class LiveServerActivity : Activity() {
                 }
                 if (Build.VERSION.SDK_INT >= 26) add("▣") { enterPip() }
             }
-            add("⌂") { finish() }
+            // Leaving needs a second press within 3 seconds, so that a stray touch does not close the channel.
+            add("⌂") {
+                val now = SystemClock.uptimeMillis()
+                if (now - homeAskedAt < 3000) finish()
+                else {
+                    homeAskedAt = now
+                    notice("Home-এ যেতে ⌂ আবার চাপুন", 3000)
+                }
+            }
             buttonsView = buttons
         }
         list = ListView(this).apply {
@@ -577,10 +594,13 @@ class LiveServerActivity : Activity() {
 
     /** How a channel is remembered (favourites, recent, hidden): its address, or in "সব চ্যানেল" its name key. */
     private fun idOf(channel: LiveScanner.Channel): String =
-        if (allMode) "all:" + AllChannels.key(channel.name) else channel.url
+        if (allMode) "all:" + mkey(channel) else channel.url
+
+    /** The channel's merge key: the one it was shown with, else worked out from its name. */
+    private fun mkey(channel: LiveScanner.Channel) = channel.key.ifEmpty { AllChannels.key(channel.name) }
 
     private fun linksOf(channel: LiveScanner.Channel): List<AllChannels.Link> =
-        if (allMode) merged[AllChannels.key(channel.name)]?.links ?: emptyList() else emptyList()
+        if (allMode) merged[mkey(channel)]?.links ?: emptyList() else emptyList()
 
     private fun currentUrl(): String? {
         val channel = channels.getOrNull(index) ?: return null
@@ -588,7 +608,10 @@ class LiveServerActivity : Activity() {
         return if (links.isEmpty()) channel.url else links[linkAt.coerceIn(0, links.size - 1)].url
     }
 
-    private fun mergedOf(channel: LiveScanner.Channel?) = if (allMode && channel != null) merged[AllChannels.key(channel.name)] else null
+    private fun mergedOf(channel: LiveScanner.Channel?) = if (allMode && channel != null) merged[mkey(channel)] else null
+
+    /** The link playing now, in "সব চ্যানেল". */
+    private fun currentLink(): AllChannels.Link? = mergedOf(channels.getOrNull(index))?.links?.getOrNull(linkAt)
 
     /**
      * Starts the channel at index on its best link. Links not checked yet are all asked at once (a race of
@@ -609,6 +632,7 @@ class LiveServerActivity : Activity() {
             linkAt = AllChannels.best(m)
             tried.add(linkAt)
             playUrl(m.links[linkAt].url)
+            measureLinks(m)
             if (unchecked.isNotEmpty()) {
                 racePool?.shutdownNow()
                 val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(unchecked.size, 4), lowPriority)
@@ -640,6 +664,7 @@ class LiveServerActivity : Activity() {
                 linkAt = AllChannels.best(m)
                 tried.add(linkAt)
                 playUrl(m.links[linkAt].url)
+                measureLinks(m)
                 announce()
                 linksChanged = true
             }
@@ -663,9 +688,9 @@ class LiveServerActivity : Activity() {
     private fun saveCheckedLinks() {
         if (!allMode || !linksChanged) return
         linksChanged = false
-        val checked = merged.values.flatMap { it.links }.filter { it.checked }
-        if (checked.isEmpty()) return
-        val text = checked.joinToString("\n") { "${it.url}\t${if (it.dead) -1 else it.ms}\t${if (it.smooth) 1 else 0}" }
+        val known = merged.values.flatMap { it.links }.filter { it.lastChecked > 0 || it.lastOk > 0 || it.lastFail > 0 }
+        if (known.isEmpty()) return
+        val text = known.joinToString("\n") { AllChannels.healthLine(it) }
         thread { try { allCheckFile().writeText(text) } catch (e: Exception) { } }
     }
 
@@ -675,8 +700,54 @@ class LiveServerActivity : Activity() {
             if (LiveScanner.alive(link.url)) link.ms = SystemClock.uptimeMillis() - begin
         } catch (e: Exception) {
         } finally {
-            link.checked = true
+            // A check stopped half-way (the viewer moved to another channel) says nothing about the link.
+            if (!Thread.currentThread().isInterrupted) {
+                link.checked = true
+                link.lastChecked = System.currentTimeMillis()
+            }
         }
+    }
+
+    private val speedPool = java.util.concurrent.Executors.newSingleThreadExecutor(lowPriority)
+    @Volatile private var speedFor = 0
+
+    /**
+     * The list answer time only says a server is awake; the real speed is how fast its video arrives.
+     * Once a channel plays, its link and its next best links (up to 3) get one video piece downloaded
+     * and timed, one after another at low priority; the result decides the order from then on and is
+     * kept for the next visit. Moving to another channel stops the measuring.
+     */
+    private fun measureLinks(m: AllChannels.Merged) {
+        val id = ++speedFor
+        val playing = m.links.getOrNull(linkAt)
+        val todo = (listOfNotNull(playing) + AllChannels.rank(m).map { m.links[it] })
+            .distinct().filter { !it.dead && !it.measured }.take(3)
+        if (todo.isEmpty()) return
+        try {
+            speedPool.execute {
+                for (link in todo) {
+                    if (id != speedFor || isFinishing || isDestroyed) return@execute
+                    // Not while the picture is still starting: the first seconds belong to the player.
+                    if (link === playing) try { Thread.sleep(4000) } catch (e: InterruptedException) { return@execute }
+                    if (id != speedFor) return@execute
+                    var reason = ""
+                    val ratio = try { LiveScanner.segmentRatio(link.url) { reason = it } } catch (e: Exception) { null }
+                    if (id != speedFor) return@execute
+                    if (ratio != null) {
+                        link.segRatio = ratio
+                        link.segFails = 0
+                        link.segFailReason = ""
+                    } else if (!Thread.currentThread().isInterrupted) {
+                        // A test that could not be done is kept with its reason, and counts a little against the link.
+                        link.segFails++
+                        link.segFailReason = reason
+                    }
+                    link.lastChecked = System.currentTimeMillis()
+                    linksChanged = true
+                }
+                handler.post { if (id == speedFor && !isFinishing && !isDestroyed) fillLinkPanel() }
+            }
+        } catch (e: Exception) { }
     }
 
     /** The next link to try when one fails: the best one not tried yet (not simply the next number). */
@@ -720,9 +791,17 @@ class LiveServerActivity : Activity() {
         link.dead -> "সাড়া নেই" to Color.parseColor("#F87171")
         link.ms == Long.MAX_VALUE -> "যাচাই হয়নি" to Color.parseColor("#94A3B8")
         first -> "দ্রুততম" to Color.parseColor("#4ADE80")
+        // Measured video speed decides when known; otherwise the list answer time.
+        link.measured -> if (link.smooth) "ভালো" to Color.parseColor("#FACC15") else "ধীর" to Color.parseColor("#F87171")
         !link.smooth || link.ms > 1000 -> "ধীর" to Color.parseColor("#F87171")
         else -> "ভালো" to Color.parseColor("#FACC15")
     }
+
+    /** The measured video speed, as "times faster than it plays": " • ভিডিও 3.2×". */
+    // HLS: a real video piece was timed. DASH: only an estimate from the description's answer time ("≈").
+    private fun speedText(link: AllChannels.Link) =
+        if (link.measured && link.segRatio > 0) " • ভিডিও " + (if (LiveScanner.isDash(link.url)) "≈" else "") +
+            String.format(java.util.Locale.US, "%.1f×", 1 / link.segRatio) else ""
 
     /** One link as a row: "1. Mrgify • 210 ms", a coloured speed and grade, a tick on the one playing. */
     private fun linkRow(n: Int, link: AllChannels.Link, playing: Boolean, best: Boolean, compact: Boolean, action: () -> Unit): View {
@@ -748,7 +827,7 @@ class LiveServerActivity : Activity() {
             setTextColor(if (playing) gold else Color.WHITE)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(TextView(this).apply {
-            text = if (link.ms == Long.MAX_VALUE) label else "●  ${link.ms} ms"
+            text = if (link.ms == Long.MAX_VALUE) label else "●  ${link.ms} ms" + speedText(link)
             textSize = if (compact) 12f else 14f
             setTextColor(color)
             setPadding(dp(10), dp(3), dp(10), dp(3))
@@ -863,23 +942,18 @@ class LiveServerActivity : Activity() {
         for (task in tasks) try { task.get() } catch (e: Exception) { }
         pool.shutdownNow()
         val all = AllChannels.merge(sources.indices.map { sources[it] to (results[it] ?: emptyList()) })
-        // The result of the last check: dead links left out, the rest fastest first.
-        val saved = checkedLinks()
+        // Each link's health from earlier visits: recent speeds are used, older ones are asked again;
+        // stalls and failures while watching push a link back for about a day.
+        val saved = linkHealth()
+        val freshHours = Config.number("checkHours", 6)
         merged.clear()
         val order = Categories.order()
         val out = ArrayList<LiveScanner.Channel>()
         for (m in all) {
-            if (saved != null) {
-                // Links that answered last time keep their speed; ones that did not are asked again when opened.
-                for (link in m.links) saved[link.url]?.takeIf { it.first >= 0 }?.let {
-                    link.checked = true
-                    link.ms = it.first
-                    link.smooth = it.second
-                }
-            }
+            for (link in m.links) saved[link.url]?.let { AllChannels.applyHealth(link, it, freshHours) }
             merged[m.key] = m
             val c = m.channel
-            out.add(LiveScanner.Channel(c.group, c.name, m.links[AllChannels.best(m)].url, c.logo, c.epgId))
+            out.add(LiveScanner.Channel(c.group, c.name, m.links[AllChannels.best(m)].url, c.logo, c.epgId, m.key))
         }
         return out.sortedBy { order.indexOf(it.group).let { n -> if (n < 0) order.size else n } }
     }
@@ -921,75 +995,22 @@ class LiveServerActivity : Activity() {
 
     private fun allCheckFile() = java.io.File(cacheDir, "checked_all_links")
 
-    /** Saved check results (link → answer time, smooth), if they are recent enough. */
-    private fun checkedLinks(): Map<String, Pair<Long, Boolean>>? {
+    /** Saved link health (url → its fields, see AllChannels.healthLine). Old two-field files are ignored. */
+    private fun linkHealth(): Map<String, List<String>> = try {
         val file = allCheckFile()
-        val hours = Config.number("checkHours", 6)
-        if (!file.exists() || System.currentTimeMillis() - file.lastModified() > hours * 3_600_000L) return null
-        return try {
-            file.readLines().mapNotNull { line ->
-                val parts = line.split("\t")
-                if (parts.size < 3) null else parts[0] to (parts[1].toLong() to (parts[2] == "1"))
-            }.toMap().takeIf { it.size >= 3 }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    /**
-     * Each link is asked once and timed; dead links go, the fastest comes first. Then the first link of
-     * each channel gets the speed test (one piece of video); one that buffers moves behind the others.
-     */
-    private fun checkAll() {
-        if (checkedLinks() != null) {
-            notice("${channels.size} টি চ্যানেল (শেষ যাচাইয়ের ফল)  •  দ্রুততম লিংক আগে", 4000)
-            return
-        }
-        val links = channels.flatMap { linksOf(it) }
-        notice("${channels.size} টি চ্যানেলের ${links.size}টি লিংক যাচাই হচ্ছে…", 8000)
-        thread {
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(16)
-            // Links already asked (the channel being watched) are not asked again.
-            val tasks = links.filter { !it.checked }.map { link -> pool.submit { probe(link) } }
-            for (task in tasks) {
-                try { task.get() } catch (e: Exception) { }
-                if (isFinishing || isDestroyed) break
-            }
-            pool.shutdownNow()
-            if (isFinishing || isDestroyed) return@thread
-            val working = links.count { it.ms != Long.MAX_VALUE }
-            // If almost nothing answers, this network is probably the problem: the full list stays.
-            if (working < 3) {
-                handler.post { if (!isFinishing && !isDestroyed) notice("যাচাইয়ে খুব কম লিংক সাড়া দিয়েছে, পুরো তালিকা রাখা হলো", 5000) }
-                return@thread
-            }
-            handler.post { if (!isFinishing && !isDestroyed) applyLinks("$working/${links.size} লিংক সাড়া দিয়েছে, এবার স্পিড দেখা হচ্ছে…") }
-            // A few at a time, so that the checks do not slow each other down.
-            val firsts = merged.values.mapNotNull { m -> m.links.getOrNull(AllChannels.best(m))?.takeIf { !it.dead } }
-            val speed = java.util.concurrent.Executors.newFixedThreadPool(3)
-            val jobs = firsts.map { link -> speed.submit { if (!LiveScanner.smooth(link.url)) link.smooth = false } }
-            for (job in jobs) {
-                try { job.get() } catch (e: Exception) { }
-                if (isFinishing || isDestroyed) break
-            }
-            speed.shutdownNow()
-            if (isFinishing || isDestroyed) return@thread
-            try {
-                // Dead links are kept too (-1), so that a link added to a list later is still asked.
-                allCheckFile().writeText(links.filter { it.checked }
-                    .joinToString("\n") { "${it.url}\t${if (it.dead) -1 else it.ms}\t${if (it.smooth) 1 else 0}" })
-            } catch (e: Exception) { }
-            handler.post { if (!isFinishing && !isDestroyed) applyLinks("যাচাই শেষ  •  প্রতিটা চ্যানেল দ্রুততম লিংকে চলবে") }
-        }
+        if (!file.exists() || System.currentTimeMillis() - file.lastModified() > 7 * 86_400_000L) emptyMap()
+        else file.readLines().mapNotNull { line -> line.split("\t").takeIf { it.size >= 8 }?.let { it[0] to it } }.toMap()
+    } catch (e: Exception) {
+        emptyMap()
     }
 
     /** Sorts each channel's links after a check; channels with no working link leave the list. */
     private fun applyLinks(message: String) {
         val good = ArrayList<LiveScanner.Channel>()
         for (channel in channels) {
-            val m = merged[AllChannels.key(channel.name)] ?: continue
+            val m = merged[mkey(channel)] ?: continue
             if (AllChannels.allDead(m)) continue
-            good.add(LiveScanner.Channel(channel.group, channel.name, m.links[AllChannels.best(m)].url, channel.logo, channel.epgId))
+            good.add(LiveScanner.Channel(channel.group, channel.name, m.links[AllChannels.best(m)].url, channel.logo, channel.epgId, m.key))
         }
         if (good.size < 3) return
         // The link playing now keeps playing (its number does not change).
@@ -1330,12 +1351,22 @@ class LiveServerActivity : Activity() {
             }
             // Waiting again once the picture has run for a few seconds: this channel buffers.
             // A short wait right at the start is normal for internet streams such as Jatrapala's.
-            "buffering", "loading" -> if (smoothSince != 0L && now - smoothSince > Config.number("recent.graceSeconds", 6) * 1000L) rebuffered = true
+            "buffering", "loading" -> if (smoothSince != 0L && now - smoothSince > Config.number("recent.graceSeconds", 6) * 1000L) {
+                // A stall counts once per channel start against the link playing.
+                if (!rebuffered) currentLink()?.let { it.buffers++; it.lastFail = System.currentTimeMillis(); linksChanged = true }
+                rebuffered = true
+            }
         }
     }
 
     private fun markPlaying() {
         if (recentSaved) return
+        // A good stretch of playback is the best proof a link works; it forgives one old failure.
+        currentLink()?.let {
+            it.lastOk = System.currentTimeMillis()
+            if (it.fails > 0) it.fails--
+            linksChanged = true
+        }
         val channel = channels.getOrNull(index) ?: return
         recentSaved = true
         rememberRecent(channel)
@@ -1461,6 +1492,7 @@ class LiveServerActivity : Activity() {
                     val url = currentUrl() ?: return
                     handler.post {
                         if (isFinishing || isDestroyed) return@post
+                        currentLink()?.let { it.fails++; it.lastFail = System.currentTimeMillis(); linksChanged = true }
                         // Another list's link for the same channel is tried before the video page.
                         if (canAutoSwitch()) nextLink(true)
                         // "সব চ্যানেল": a page player on a TV box is heavy and slow; the viewer moves on instead.
@@ -1702,7 +1734,7 @@ class LiveServerActivity : Activity() {
         val links = linksOf(channel)
         val linkLine = if (allMode && links.isNotEmpty()) {
             val link = links[linkAt.coerceIn(0, links.size - 1)]
-            "লিংক ${linkAt + 1}/${links.size} • ${link.source}" + (if (link.ms != Long.MAX_VALUE) " • ${link.ms} ms" else "") +
+            "লিংক ${linkAt + 1}/${links.size} • ${link.source}" + (if (link.ms != Long.MAX_VALUE) " • ${link.ms} ms" else "") + speedText(link) +
                 (if (links.size > 1) (if (hasTouch) "   (⇄ = লিংক বদলান)" else "   (▶ = লিংক বদলান)") else "") + "\n"
         } else ""
         fullInfo = "${index + 1}/${channels.size}   $star${channel.name}\n" + guide + linkLine +
@@ -1865,12 +1897,26 @@ class LiveServerActivity : Activity() {
         }
     }
 
+    // Every close of this screen is written to the log with where it came from (tag ISPTV-LIFE),
+    // so that an unexpected return to Home can be traced.
+    override fun finish() {
+        android.util.Log.w("ISPTV-LIFE", "finish() called", Throwable("who closed the channel screen"))
+        super.finish()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        android.util.Log.i("ISPTV-LIFE", "onPause pip=$inPip finishing=$isFinishing")
+    }
+
     // Leaving the app closes this screen, so that the app comes back on Home.
     override fun onStop() {
+        android.util.Log.i("ISPTV-LIFE", "onStop finishing=$isFinishing changingConfig=$isChangingConfigurations")
         super.onStop()
         saveCheckedLinks()
         racePool?.shutdownNow()
         refresher.shutdown()
+        speedFor++
         if (!isChangingConfigurations) finish()
     }
 
