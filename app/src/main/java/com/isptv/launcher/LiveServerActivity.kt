@@ -382,7 +382,7 @@ class LiveServerActivity : Activity() {
             // plays the sound but not the picture). Locked (DRM) streams are not touched.
             override fun shouldInterceptRequest(view: WebView?, request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? {
                 val asked = request?.url?.toString() ?: return null
-                if (jatra && pageShown && Regex("\\.(m3u8|mpd)($|[?#])", RegexOption.IGNORE_CASE).containsMatchIn(asked)) {
+                if (jatra && pageShown && Regex("\\.(m3u8|mpd)($|[?#])|/(playlist|chunklist|manifest|index)\\.(m3u8?|mpd)|[?&](type|format)=(m3u8|hls)", RegexOption.IGNORE_CASE).containsMatchIn(asked)) {
                     handler.post { takeStreamFromPage(asked) }
                 }
                 return null
@@ -1585,6 +1585,7 @@ class LiveServerActivity : Activity() {
                 .setAllowCrossProtocolRedirects(true)
                 .setUserAgent(browserAgent())
             if (jatra) http.setDefaultRequestProperties(mapOf("Referer" to "http://jatrapala.com/"))
+            httpFactory = http
             // The device's own decoders first; FFmpeg only for sound formats the device cannot play.
             val renderers = DefaultRenderersFactory(this)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -1819,7 +1820,11 @@ class LiveServerActivity : Activity() {
             val source = LiveScanner.jatraSource(url, browserAgent())
             handler.post {
                 if (id != resolveId || isFinishing || isDestroyed) return@post
-                if (source == null) showPage(url) else playStream(source)
+                if (source == null) showPage(url) else {
+                    // Back to the usual header (a stream taken from a page may have set its own).
+                    httpFactory?.setDefaultRequestProperties(mapOf("Referer" to "http://jatrapala.com/"))
+                    playStream(source)
+                }
             }
         }
     }
@@ -1848,6 +1853,45 @@ class LiveServerActivity : Activity() {
     """.trimIndent()
 
     private var webListTried = false
+    private var httpFactory: DefaultHttpDataSource.Factory? = null
+
+    // Put into a channel page before its player starts: notes every address whose answer is a stream list
+    // (#EXTM3U / <MPD), whatever its name, so streams without ".m3u8" in the address are found too.
+    private val streamHook = """
+        (function() {
+          if (window.__isptvHook) return; window.__isptvHook = true; window.__isptvStreams = [];
+          function note(u, t) { try { if (t && (t.indexOf('#EXTM3U') === 0 || t.indexOf('<MPD') >= 0) && window.__isptvStreams.indexOf(u) < 0) window.__isptvStreams.push(u); } catch (e) {} }
+          var open = XMLHttpRequest.prototype.open;
+          XMLHttpRequest.prototype.open = function(m, u) { this.__u = u; return open.apply(this, arguments); };
+          var send = XMLHttpRequest.prototype.send;
+          XMLHttpRequest.prototype.send = function() { var x = this; x.addEventListener('load', function() {
+            try { if (x.responseType === '' || x.responseType === 'text') note(new URL(x.__u, location.href).href, x.responseText.slice(0, 200)); } catch (e) {} });
+            return send.apply(this, arguments); };
+          if (window.fetch) { var f = window.fetch; window.fetch = function(r) { return f.apply(this, arguments).then(function(res) {
+            try { var u = (typeof r === 'string') ? r : r.url; res.clone().text().then(function(t) { note(new URL(u, location.href).href, t.slice(0, 200)); }); } catch (e) {} return res; }); }; }
+        })();
+    """.trimIndent()
+
+    /** While a channel page plays: install the hook, then look for a stream it found (up to 20 s). */
+    private fun watchPageForStream(page: String) {
+        val w = web ?: return
+        var left = 20
+        val poll = object : Runnable {
+            override fun run() {
+                if (!pageShown || pageUrl != page || isFinishing || isDestroyed) return
+                val self = this
+                w.evaluateJavascript(streamHook + ";JSON.stringify(window.__isptvStreams||[])") { result ->
+                    val found = try {
+                        val text = org.json.JSONTokener(result ?: "\"[]\"").nextValue() as? String ?: "[]"
+                        org.json.JSONArray(text).optString(0)
+                    } catch (e: Exception) { "" }
+                    if (found.startsWith("http")) takeStreamFromPage(found)
+                    else if (--left > 0) handler.postDelayed(self, 1000)
+                }
+            }
+        }
+        handler.postDelayed(poll, 500)
+    }
 
     /** Nothing to play: the caller's fallback, or the server's own page. */
     private fun noChannels() {
@@ -1907,6 +1951,12 @@ class LiveServerActivity : Activity() {
         if (!takenFrom.add(pageUrl)) return
         android.util.Log.i("ISPTV-LIFE", "stream taken from page $pageUrl: $stream")
         notice("${channels.getOrNull(index)?.name.orEmpty()}: পেজ থেকে স্ট্রিম পাওয়া গেছে, টিভির নিজের প্লেয়ারে চালানো হচ্ছে", 4000)
+        // The stream may want what the page sent: its address as Referer, its origin, and its cookies.
+        val headers = HashMap<String, String>()
+        headers["Referer"] = pageUrl
+        try { java.net.URL(pageUrl).let { headers["Origin"] = "${it.protocol}://${it.host}" + if (it.port > 0) ":${it.port}" else "" } } catch (e: Exception) { }
+        android.webkit.CookieManager.getInstance().getCookie(stream)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
+        httpFactory?.setDefaultRequestProperties(headers)
         web?.loadUrl("about:blank")
         playStream(stream)
     }
@@ -1923,6 +1973,7 @@ class LiveServerActivity : Activity() {
         android.util.Log.w("ISPTV-LIFE", "page player: $url")
         lastPictureProblem = "পেজ-প্লেয়ার (অ্যাপ স্ট্রিম পড়তে পারেনি)"
         web?.loadUrl(url)
+        if (jatra) watchPageForStream(url)
     }
 
     private fun playStream(url: String) {
