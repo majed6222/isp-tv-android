@@ -1,7 +1,7 @@
 name: WIP compile check (no APK, no release)
 on:
   push:
-    branches: [ "wip-2.42.1d" ]
+    branches: [ "wip-*" ]
 jobs:
   compile:
     runs-on: ubuntu-latest
