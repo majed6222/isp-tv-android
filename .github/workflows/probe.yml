@@ -1,0 +1,27 @@
+name: Probe Jatrapala stream links (one-off check)
+on:
+  push:
+    branches: [ "probe-jatra" ]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
+      - name: Check each channel's stream
+        run: |
+          UA="Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
+          code=$(curl -s -m 20 -A "$UA" -o list.html -w "%{http_code}" http://jatrapala.com/live-tv.html || echo 000)
+          echo "list page: HTTP $code, $(wc -c < list.html 2>/dev/null || echo 0) bytes"
+          head -c 600 list.html; echo
+          grep -oE 'href="[^"]*/live-tv/[^"]+\.html"[^>]*>[^<]*' list.html | sed -E 's/href="([^"]+)"[^>]*>(.*)/\1|\2/' | sort -u > pages.txt || true
+          echo "channel pages found: $(wc -l < pages.txt)"
+          while IFS='|' read -r page name; do
+            case $page in http*) ;; *) page="http://jatrapala.com$page";; esac
+            curl -s -m 15 -A "$UA" "$page" -o p.html
+            src=$(grep -oE '"source"[[:space:]]*:[[:space:]]*"[^"]+"' p.html | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/; s#\\/#/#g')
+            if [ -z "$src" ]; then echo "NO-SOURCE | $name | $page | iframes: $(grep -oE '<iframe[^>]+src="[^"]+"' p.html | head -2 | tr '\n' ' ')"; continue; fi
+            st=$(curl -s -m 10 -A "$UA" -e "http://jatrapala.com/" -o m.txt -w "%{http_code}" "$src")
+            first=$(head -c 7 m.txt)
+            codec=$(timeout 20 ffprobe -v error -user_agent "$UA" -headers "Referer: http://jatrapala.com/"$'\r\n' -select_streams v:0 -show_entries stream=codec_name,profile,width,height -of csv=p=0 "$src" 2>/dev/null | head -1)
+            echo "HTTP $st | $first | video: ${codec:-none} | $name | $src"
+          done < pages.txt
