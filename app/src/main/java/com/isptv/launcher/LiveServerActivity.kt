@@ -376,6 +376,11 @@ class LiveServerActivity : Activity() {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             settings.allowFileAccess = false
         }
+        // Page players need a chrome client (without it many web video players only spin on a TV box).
+        player.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun getDefaultVideoPoster(): android.graphics.Bitmap =
+                android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        }
         player.webViewClient = object : WebViewClient() {
             // Jatrapala pages that the app could not read: the page's own player asks for its stream here.
             // That address is taken and played by the TV's own player instead (a TV box's web view often
@@ -1880,7 +1885,18 @@ class LiveServerActivity : Activity() {
             override fun run() {
                 if (!pageShown || pageUrl != page || isFinishing || isDestroyed) return
                 val self = this
-                w.evaluateJavascript(streamHook + ";JSON.stringify(window.__isptvStreams||[])") { result ->
+                val js = streamHook + """;(function(){
+                  var out = (window.__isptvStreams || []).slice();
+                  function add(u) { if (u && /^https?:/i.test(u) && out.indexOf(u) < 0) out.push(u); }
+                  function scan(doc) { try {
+                    Array.from(doc.querySelectorAll('video,video source,audio source')).forEach(function(v) { add(v.currentSrc || v.src); });
+                    Array.from(doc.querySelectorAll('iframe')).forEach(function(f) { try { scan(f.contentDocument); } catch (e) {} });
+                  } catch (e) {} }
+                  scan(document);
+                  out = out.filter(function(u) { return /m3u8|mpd|\/hls\/|playlist|chunklist|manifest/i.test(u); });
+                  return JSON.stringify(out);
+                })()"""
+                w.evaluateJavascript(js) { result ->
                     val found = try {
                         val text = org.json.JSONTokener(result ?: "\"[]\"").nextValue() as? String ?: "[]"
                         org.json.JSONArray(text).optString(0)
@@ -1969,6 +1985,8 @@ class LiveServerActivity : Activity() {
         exo?.stop()
         surface?.visibility = View.GONE
         web?.visibility = View.VISIBLE
+        web?.settings?.useWideViewPort = true
+        web?.settings?.loadWithOverviewMode = true
         notice("${channels.getOrNull(index)?.name.orEmpty()}: অ্যাপ এই পেজ থেকে স্ট্রিম পড়তে পারেনি, ওয়েবসাইটের নিজের প্লেয়ারে চলছে", 6000)
         android.util.Log.w("ISPTV-LIFE", "page player: $url")
         lastPictureProblem = "পেজ-প্লেয়ার (অ্যাপ স্ট্রিম পড়তে পারেনি)"
