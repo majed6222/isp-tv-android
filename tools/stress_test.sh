@@ -11,7 +11,7 @@ shot() { adb exec-out screencap -p > $OUT/$1.png 2>/dev/null; }
 open_all() {
   adb shell am start -n $PKG/.LiveServerActivity \
     --es url https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/playlists.json \
-    --es name "সব চ্যানেল" --ez all true >/dev/null 2>&1
+    --es name "সব চ্যানেল" --ez all true 2>&1 | grep -iE "error|denial|exception" | tee -a $REPORT
 }
 on_screen() { adb shell dumpsys activity activities 2>/dev/null | grep -E "mResumedActivity|topResumedActivity" | grep -q LiveServerActivity; }
 alive() { [ -n "$(adb shell pidof $PKG 2>/dev/null | tr -d '\r')" ]; }
@@ -20,7 +20,8 @@ adb logcat -c
 adb shell am start -n $PKG/.MainActivity >/dev/null 2>&1; sleep 15
 open_all
 log "== $NAME: opened সব চ্যানেল"
-for i in $(seq 1 24); do sleep 5; on_screen || break; done
+sleep 10
+if ! on_screen; then log "!! TEST SETUP FAILED: the channel screen did not open, results would be meaningless"; adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | tee -a $REPORT; shot 00-setup-failed; exit 2; fi
 shot 01-opened
 EXITS=0
 check() {
