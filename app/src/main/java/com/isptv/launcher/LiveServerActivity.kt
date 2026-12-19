@@ -230,6 +230,14 @@ class LiveServerActivity : Activity() {
             }
             handler.post {
                 if (isFinishing || isDestroyed) return@post
+                if (found.isEmpty() && jatra && !webListTried) {
+                    // The app could not read Jatrapala's list by itself (since 19 Dec it did not, and Jatrapala
+                    // then always opened in Home's web-page player, whose video a TV box often cannot show).
+                    // The page is opened in this screen's web view and its links are read there instead.
+                    webListTried = true
+                    jatraListFromWeb { list -> if (list.isEmpty()) noChannels() else start(list) }
+                    return@post
+                }
                 if (found.isEmpty()) {
                     if (callerFallback) {
                         // The caller opens the website's own player instead.
@@ -1499,6 +1507,8 @@ class LiveServerActivity : Activity() {
         recentSaved = false
         smoothSince = 0L
         rebuffered = false
+        // A new channel start may take its stream from its page again (once per start, so no loop).
+        takenFrom.clear()
         selectedAt = SystemClock.uptimeMillis()
         prefs.edit().putString(lastKey(), channel.name).apply()
         startChannel()
@@ -1815,6 +1825,79 @@ class LiveServerActivity : Activity() {
     }
 
     // The channel's own page, when its stream cannot be played here.
+    private val jatraListScript = """
+        (function() {
+          var groups = {};
+          Array.from(document.querySelectorAll('a[href]')).forEach(function(a) {
+            var u;
+            try { u = new URL(a.href, location.href); } catch (e) { return; }
+            if (u.host !== location.host || u.pathname === location.pathname) return;
+            var dir = u.pathname.replace(/\/+$/, '').replace(/[^\/]*$/, '');
+            if (!/(live|channel|(^|[\/_-])tv([\/_-]|$))/i.test(dir) || /movie|series|categor|genre|country/i.test(dir)) return;
+            var img = a.querySelector('img');
+            if (!img && !/(live|channel)/i.test(dir)) return;
+            var name = (a.getAttribute('title') || (img && img.getAttribute('alt')) || a.innerText || '').trim();
+            var href = u.href.split('#')[0];
+            var group = groups[dir] || (groups[dir] = { list: [], seen: {} });
+            if (!group.seen[href]) { group.seen[href] = true; group.list.push([href, name.slice(0, 60)]); }
+          });
+          var best = [];
+          Object.keys(groups).forEach(function(k) { if (groups[k].list.length > best.length) best = groups[k].list; });
+          return best.length >= 3 ? best : [];
+        })();
+    """.trimIndent()
+
+    private var webListTried = false
+
+    /** Nothing to play: the caller's fallback, or the server's own page. */
+    private fun noChannels() {
+        if (callerFallback) {
+            setResult(RESULT_FIRST_USER)
+            finish()
+        } else {
+            openPage()
+        }
+    }
+
+    /** Reads a Jatrapala-style channel list in the web view (where the page's own scripts run). */
+    private fun jatraListFromWeb(done: (List<LiveScanner.Channel>) -> Unit) {
+        val w = web ?: return done(emptyList())
+        notice("$serverName: পেজ থেকে চ্যানেল তালিকা পড়া হচ্ছে…", 20_000)
+        android.util.Log.w("ISPTV-LIFE", "jatra list: plain read found nothing, reading it in the web view")
+        w.visibility = View.INVISIBLE
+        w.loadUrl(address)
+        var left = 15
+        val poll = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                val self = this
+                w.evaluateJavascript(jatraListScript) { result ->
+                    val list = try {
+                        val array = org.json.JSONArray(result ?: "[]")
+                        (0 until array.length()).mapNotNull { i ->
+                            val pair = array.optJSONArray(i) ?: return@mapNotNull null
+                            val url = pair.optString(0)
+                            val name = pair.optString(1).trim().ifEmpty { url.substringAfterLast('/').substringBefore('.').replace('-', ' ') }
+                            if (url.startsWith("http")) LiveScanner.Channel("Live TV", name, url) else null
+                        }
+                    } catch (e: Exception) { emptyList() }
+                    if (list.isNotEmpty()) {
+                        android.util.Log.i("ISPTV-LIFE", "jatra list from web view: ${list.size} channels")
+                        w.loadUrl("about:blank")
+                        w.visibility = View.GONE
+                        done(list)
+                    } else if (--left > 0) {
+                        handler.postDelayed(self, 1000)
+                    } else {
+                        w.loadUrl("about:blank")
+                        done(emptyList())
+                    }
+                }
+            }
+        }
+        handler.postDelayed(poll, 2000)
+    }
+
     /** Channel pages whose stream was already taken once (if it then failed natively, the page keeps playing). */
     private val takenFrom = HashSet<String>()
     private var pageUrl = ""
