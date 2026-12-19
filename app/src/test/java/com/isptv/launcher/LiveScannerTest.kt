@@ -60,4 +60,19 @@ class LiveScannerTest {
         assertTrue(result.cancelled)
         assertEquals(5, result.left.size)
     }
+
+    @Test fun jatrapalaListIsReadWhateverIsInsideTheLinks() {
+        val html = """
+            <ul class="menu"><li><a href="/live-tv/bangla.html">Bangla</a></li><li><a href="/live-tv/sports.html">Sports</a></li></ul>
+            <div class="product"><a href="/live-tv/zee-bangla.html"><img src="zb.png" alt="Zee Bangla"></a>
+              <div class="product-title"><a href="/live-tv/zee-bangla.html"><span>Zee Bangla</span></a></div></div>
+            <div class="product"><a href="http://jatrapala.com/live-tv/star-jalsha.html" title="Star Jalsha"><img src="sj.png"></a></div>
+            <div class="product"><a href="/live-tv/colors-bangla.html"><img src="cb.png"></a></div>
+            <a href="/live-tv/sub/folder.html">Not a channel</a>
+            <a href="http://other.com/live-tv/x.html">Other site</a>
+        """.trimIndent()
+        val list = LiveScanner.parseJatraList(html, "http://jatrapala.com/live-tv.html")
+        assertEquals(listOf("Zee Bangla", "Star Jalsha", "Colors Bangla"), list.map { it.name })
+        assertEquals("http://jatrapala.com/live-tv/zee-bangla.html", list[0].url)
+    }
 }

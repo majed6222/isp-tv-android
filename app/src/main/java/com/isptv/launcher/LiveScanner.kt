@@ -676,29 +676,47 @@ object LiveScanner {
     /** Channel pages listed on a Jatrapala-style list page: (page address, channel name). */
     fun jatraChannels(listUrl: String, agent: String): List<Channel> {
         val page = fetch(listUrl, 4000, 8000, 3_000_000, agent)?.takeIf { it.status == 200 } ?: return emptyList()
-        // Patterns from config.json: if Jatrapala changes its pages, they are fixed on GitHub.
-        val pattern = Config.regex("jatra.listPattern", """product-title[^>]*>\s*<a[^>]+href=["']([^"']+)["'][^>]*>([^<]+)</a>""")
+        return parseJatraList(page.text, listUrl)
+    }
+
+    /**
+     * Channel pages on a Jatrapala list page. Every link to a page directly inside /live-tv/ counts, whatever
+     * is inside it: on 19 Dec 2026 the names stopped being plain link text (the old pattern then found nothing
+     * and every channel fell back to the website's player). The name comes from the link's text, else its
+     * title, else its picture's alt text, else the page's own address ("zee-bangla" → "Zee Bangla").
+     */
+    fun parseJatraList(html: String, listUrl: String): List<Channel> {
         val pagePath = Config.regex("jatra.pagePath", "^/live-tv/[^/]+\\.html$")
         val host = hostOf(listUrl)
-        val out = ArrayList<Channel>()
-        val seen = HashSet<String>()
-        for (match in pattern.findAll(page.text)) {
-            val url = absolute(match.groupValues[1], listUrl) ?: continue
+        val anchor = Regex("""<a\b([^>]*?)href=["']([^"']+)["']([^>]*)>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val names = LinkedHashMap<String, String>()
+        fun attr(text: String, name: String) =
+            Regex("""\b$name=["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.trim().orEmpty()
+        for (m in anchor.findAll(html)) {
+            val url = absolute(m.groupValues[2].trim(), listUrl) ?: continue
             val path = try { URL(url).path } catch (e: Exception) { continue }
-            // Only channel pages directly inside /live-tv/, not category pages.
             if (hostOf(url) != host || !pagePath.containsMatchIn(path)) continue
-            if (!seen.add(url)) continue
-            val name = match.groupValues[2].trim()
-            if (name.isNotEmpty()) out.add(Channel("Live TV", name, url))
+            val inner = m.groupValues[4]
+            val text = inner.replace(Regex("<[^>]+>"), " ").replace("&amp;", "&").replace(Regex("\\s+"), " ").trim()
+            val name = text.ifEmpty { attr(m.groupValues[1] + m.groupValues[3], "title") }.ifEmpty { attr(inner, "alt") }
+            if (names[url].isNullOrEmpty()) names[url] = name
         }
-        return out
+        // Category pages ("Bangla", "Sports" …) sit in the same folder; they are recognised later by having
+        // no stream, so only names that look like menu words are dropped here.
+        val menu = Config.regex("jatra.menuWords", "^(bangla|entertainment|general|indian bangla|indian|movies|sports|news|kids|all)$")
+        return names.mapNotNull { (url, raw) ->
+            val slug = url.substringAfterLast('/').substringBefore(".html").replace('-', ' ').replace('_', ' ').trim()
+            val name = raw.ifEmpty { slug.split(' ').filter { it.isNotEmpty() }.joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) } }
+            if (name.isEmpty() || menu.matches(name.lowercase())) null else Channel("Live TV", name, url)
+        }
     }
 
     /** The stream address that a channel page gives to its player (the page issues it to every visitor). */
     fun jatraSource(pageUrl: String, agent: String): String? {
         val page = fetch(pageUrl, 4000, 8000, 3_000_000, agent)?.takeIf { it.status == 200 } ?: return null
         val raw = Config.regex("jatra.sourcePattern", """"source"\s*:\s*"([^"]+)"""").find(page.text)?.groupValues?.get(1) ?: return null
-        val url = raw.replace("\\/", "/")
+        // Jatrapala's own lists sometimes have a stray space ("…:8083/ SonyPIXHD/…"); it is removed.
+        val url = raw.replace("\\/", "/").trim().replace(Regex("/\\s+"), "/").replace(" ", "%20")
         return if ((url.startsWith("http://") || url.startsWith("https://")) && (url.contains(".m3u8") || url.contains(".mpd"))) url else null
     }
 
