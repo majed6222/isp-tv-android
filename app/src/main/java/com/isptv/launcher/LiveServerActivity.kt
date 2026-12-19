@@ -1870,8 +1870,21 @@ class LiveServerActivity : Activity() {
         }
     }
 
+    // Every close of this screen is written to the log with where it came from (tag ISPTV-LIFE),
+    // so that an unexpected return to Home can be traced.
+    override fun finish() {
+        android.util.Log.w("ISPTV-LIFE", "finish() called", Throwable("who closed the channel screen"))
+        super.finish()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        android.util.Log.i("ISPTV-LIFE", "onPause pip=$inPip finishing=$isFinishing")
+    }
+
     // Leaving the app closes this screen, so that the app comes back on Home.
     override fun onStop() {
+        android.util.Log.i("ISPTV-LIFE", "onStop finishing=$isFinishing changingConfig=$isChangingConfigurations")
         super.onStop()
         CrashGuard.onCaught = null
         saveCheckedLinks()

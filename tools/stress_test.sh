@@ -14,6 +14,10 @@ open_all() {
     --es name "সব চ্যানেল" --ez all true 2>&1 | grep -iE "error|denial|exception" | tee -a $REPORT
 }
 on_screen() { adb shell dumpsys activity activities 2>/dev/null | grep -E "mResumedActivity|topResumedActivity" | grep -q LiveServerActivity; }
+why() {
+  { echo "--- why round $1: system events"; adb logcat -d -b events 2>/dev/null | grep -E "wm_finish_activity|wm_on_stop_called|wm_on_paused_called|wm_set_resumed_activity|am_crash|am_anr|am_kill" | tail -12
+    echo "--- why round $1: app log"; adb logcat -d 2>/dev/null | grep -E "ISPTV-LIFE|ISPTV-CRASH|at com\.isptv|InputMethod.*show|AlertDialog" | tail -30; } | tee -a $REPORT
+}
 alive() { [ -n "$(adb shell pidof $PKG 2>/dev/null | tr -d '\r')" ]; }
 
 adb logcat -c
@@ -26,7 +30,7 @@ shot 01-opened
 EXITS=0
 check() {
   if ! alive; then EXITS=$((EXITS+1)); log "!! round $1 ($2): the app process is gone"; shot exit-$1; adb shell am start -n $PKG/.MainActivity >/dev/null 2>&1; sleep 8; open_all; sleep 20;
-  elif ! on_screen; then EXITS=$((EXITS+1)); log "!! round $1 ($2): left the channel screen -> $(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -1 | tr -d '\r')"; shot exit-$1; open_all; sleep 20; fi
+  elif ! on_screen; then EXITS=$((EXITS+1)); log "!! round $1 ($2): left the channel screen -> $(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -1 | tr -d '\r')"; shot exit-$1; why $1; open_all; sleep 20; fi
 }
 # Watching one channel for 90 seconds.
 for i in 1 2 3; do sleep 30; check 0 "watching"; done
