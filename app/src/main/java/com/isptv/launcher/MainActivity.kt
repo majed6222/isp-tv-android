@@ -2999,7 +2999,7 @@ class MainActivity : Activity() {
 
     // Keys are handled here so that WebView cannot take them first.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (webView == null) return super.dispatchKeyEvent(event)
+        if (webView == null) return radioBarKey(event) || super.dispatchKeyEvent(event)
         val firstPress = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         if (firstPress) remember("key ${KeyEvent.keyCodeToString(event.keyCode)} scan ${event.scanCode}")
 
@@ -3140,10 +3140,43 @@ class MainActivity : Activity() {
     private val radioChanged: () -> Unit = { if (onScreen && webView == null) attachRadioBar() }
 
     /** While a radio plays, a small bar at the bottom of Home: tap to open it, ❚❚ to pause, ✕ to stop it. */
+    private var radioClose: View? = null
+    private var focusBeforeRadio: View? = null
+
+    /**
+     * Home on a TV: ▼ from the lowest row goes straight to the radio bar's ✕ (it used to be reached only by
+     * walking through every recent channel to the end of the row). ▲ from the bar goes back where it came from.
+     */
+    private fun radioBarKey(event: KeyEvent): Boolean {
+        val bar = radioBar ?: return false
+        val close = radioClose ?: return false
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val focus = currentFocus
+        val inBar = focus != null && generateSequence(focus as View?) { it.parent as? View }.any { it === bar }
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && !inBar) {
+            val here = IntArray(2).also { focus?.getLocationOnScreen(it) }
+            val next = focus?.focusSearch(View.FOCUS_DOWN)
+            val there = IntArray(2).also { next?.getLocationOnScreen(it) }
+            // No row below (nothing found, only sideways, or the bar itself): the ✕ takes the focus.
+            val lowest = focus == null || next == null || there[1] <= here[1] ||
+                generateSequence(next as View?) { it.parent as? View }.any { it === bar }
+            if (lowest) {
+                focusBeforeRadio = focus
+                close.requestFocus()
+                return true
+            }
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && inBar) {
+            focusBeforeRadio?.takeIf { it.isAttachedToWindow && it.isShown }?.let { it.requestFocus(); return true }
+        }
+        return false
+    }
+
     private fun attachRadioBar() {
         val content = findViewById<FrameLayout>(android.R.id.content) ?: return
         radioBar?.let { content.removeView(it) }
         radioBar = null
+        radioClose = null
         if (!RadioPlayback.active || webView != null) return
         val gold = Color.parseColor("#F5C249")
         val bar = LinearLayout(this).apply {
@@ -3195,7 +3228,7 @@ class MainActivity : Activity() {
             bar.addView(this, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         button(if (RadioPlayback.playing) "❚❚" else "▶") { RadioPlayback.toggle() }
-        button("✕") { RadioPlayback.stop(this) }
+        radioClose = button("✕") { RadioPlayback.stop(this) }
         val upright = hasTouch && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
         val params = FrameLayout.LayoutParams(
             if (upright) FrameLayout.LayoutParams.MATCH_PARENT else dp(420), FrameLayout.LayoutParams.WRAP_CONTENT,

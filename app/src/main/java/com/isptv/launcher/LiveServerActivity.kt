@@ -71,6 +71,9 @@ class LiveServerActivity : Activity() {
     private val merged = HashMap<String, AllChannels.Merged>()
     private var linkAt = 0
     private var homeAskedAt = 0L
+    private var pictureCheck = 0
+    private var hasVideoTrack = false
+    private var videoCodecs = ""
     private var linkPanel: LinearLayout? = null
     // The sections of the list that are open (null: not decided yet), and the section titles in list order.
     private var openGroups: HashSet<String>? = null
@@ -1488,6 +1491,26 @@ class LiveServerActivity : Activity() {
         announce()
     }
 
+    /**
+     * Sound plays but the picture does not (the device cannot decode this video, e.g. HEVC on many TV boxes,
+     * or the picture never arrives). It counts against the link; another link of the channel is tried if
+     * there is one, else the viewer is told plainly why there is only sound.
+     */
+    private fun noPicture(codecs: String, check: Int) {
+        if (check != pictureCheck || isFinishing || isDestroyed) return
+        pictureCheck++
+        android.util.Log.w("ISPTV-LIFE", "no picture: $codecs")
+        currentLink()?.let { it.fails++; it.lastFail = System.currentTimeMillis(); linksChanged = true }
+        val name = channels.getOrNull(index)?.name.orEmpty()
+        val kind = if (codecs.contains("hvc") || codecs.contains("hev") || codecs.contains("hevc", true)) "HEVC/H.265" else codecs.ifEmpty { "এই ভিডিও" }
+        if (canAutoSwitch()) {
+            notice("$name: লিংক ${linkAt + 1}-এর ছবি ($kind) এই ডিভাইসে চলছে না, অন্য লিংক চেষ্টা হচ্ছে…", 4000)
+            nextLink(true)
+        } else {
+            notice("$name: শুধু শব্দ আসছে — এর ভিডিও ($kind) এই ডিভাইস চালাতে পারে না। অন্য কোনো লিংকও নেই।", 8000)
+        }
+    }
+
     // The phone's or TV's own player (ExoPlayer) plays first. If it cannot play a channel, the video page tries it.
     private fun startNativePlayer() {
         try {
@@ -1498,6 +1521,8 @@ class LiveServerActivity : Activity() {
             // The device's own decoders first; FFmpeg only for sound formats the device cannot play.
             val renderers = DefaultRenderersFactory(this)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+                // If the first video decoder cannot start (common on TV boxes), the next one is tried.
+                .setEnableDecoderFallback(true)
             val player = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
             surface?.let { player.setVideoSurfaceView(it) }
             player.addListener(object : Player.Listener {
@@ -1516,7 +1541,31 @@ class LiveServerActivity : Activity() {
                 }
 
                 override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_READY) playedOnce = true
+                    if (state == Player.STATE_READY) {
+                        playedOnce = true
+                        // Sound but no picture after 8 seconds of playing: the picture cannot be shown here.
+                        val check = pictureCheck
+                        handler.postDelayed({
+                            val p = exo ?: return@postDelayed
+                            if (check == pictureCheck && !isFinishing && !isDestroyed && p.isPlaying && hasVideoTrack && p.videoSize.height == 0)
+                                noPicture(videoCodecs, check)
+                        }, 8000)
+                    }
+                }
+
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                    val video = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO }
+                    hasVideoTrack = video.isNotEmpty()
+                    if (video.isEmpty()) return
+                    videoCodecs = video.flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).let { f -> f.codecs ?: f.sampleMimeType ?: "?" } } }
+                        .distinct().joinToString(", ")
+                    val supported = video.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }
+                    android.util.Log.i("ISPTV-LIFE", "video: $videoCodecs supported=$supported")
+                    // The device has no decoder for any of the picture versions (for example HEVC / H.265).
+                    if (!supported) {
+                        val check = pictureCheck
+                        handler.post { noPicture(videoCodecs, check) }
+                    }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -1698,6 +1747,9 @@ class LiveServerActivity : Activity() {
     }
 
     private fun playStream(url: String) {
+        pictureCheck++
+        hasVideoTrack = false
+        videoCodecs = ""
         pageShown = false
         selectedAt = SystemClock.uptimeMillis()
         playedOnce = false
