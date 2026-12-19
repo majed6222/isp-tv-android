@@ -230,7 +230,9 @@ class LiveServerActivity : Activity() {
             }
             handler.post {
                 if (isFinishing || isDestroyed) return@post
-                if (found.isEmpty() && jatra && !webListTried) {
+                // Off by default (2.43.4/2.43.5 sent many channels to a spinning page player); like 2.43.3,
+                // Jatrapala then opens in Home's page player. Can be turned on from GitHub: config.json "jatra.webList": 1.
+                if (found.isEmpty() && jatra && !webListTried && Config.number("jatra.webList", 0) == 1) {
                     // The app could not read Jatrapala's list by itself (since 19 Dec it did not, and Jatrapala
                     // then always opened in Home's web-page player, whose video a TV box often cannot show).
                     // The page is opened in this screen's web view and its links are read there instead.
