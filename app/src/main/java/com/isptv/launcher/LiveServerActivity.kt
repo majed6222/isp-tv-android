@@ -369,6 +369,17 @@ class LiveServerActivity : Activity() {
             settings.allowFileAccess = false
         }
         player.webViewClient = object : WebViewClient() {
+            // Jatrapala pages that the app could not read: the page's own player asks for its stream here.
+            // That address is taken and played by the TV's own player instead (a TV box's web view often
+            // plays the sound but not the picture). Locked (DRM) streams are not touched.
+            override fun shouldInterceptRequest(view: WebView?, request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? {
+                val asked = request?.url?.toString() ?: return null
+                if (jatra && pageShown && Regex("\\.(m3u8|mpd)($|[?#])", RegexOption.IGNORE_CASE).containsMatchIn(asked)) {
+                    handler.post { takeStreamFromPage(asked) }
+                }
+                return null
+            }
+
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 // Android closed the page player (short of memory). The page goes; the viewer stays on the channels.
                 (view?.parent as? ViewGroup)?.removeView(view)
@@ -1538,8 +1549,8 @@ class LiveServerActivity : Activity() {
 
     /** What the player is doing with the picture right now, for the info card: format, size, decoder, frames. */
     private fun videoLine(): String {
+        if (!nativeOn) return if (pageShown) "\nভিডিও: ওয়েবসাইটের পেজ-প্লেয়ারে চলছে (অ্যাপের প্লেয়ারে নয়)" else ""
         val p = exo ?: return ""
-        if (!nativeOn) return ""
         val f = p.videoFormat
         val frames = p.videoDecoderCounters?.renderedOutputBufferCount ?: 0
         val codec = f?.codecs ?: f?.sampleMimeType ?: videoCodecs.ifEmpty { if (hasVideoTrack) "?" else "ভিডিও ট্র্যাক নেই" }
@@ -1804,14 +1815,30 @@ class LiveServerActivity : Activity() {
     }
 
     // The channel's own page, when its stream cannot be played here.
+    /** Channel pages whose stream was already taken once (if it then failed natively, the page keeps playing). */
+    private val takenFrom = HashSet<String>()
+    private var pageUrl = ""
+
+    private fun takeStreamFromPage(stream: String) {
+        if (!pageShown || isFinishing || isDestroyed || exo == null) return
+        if (!takenFrom.add(pageUrl)) return
+        android.util.Log.i("ISPTV-LIFE", "stream taken from page $pageUrl: $stream")
+        notice("${channels.getOrNull(index)?.name.orEmpty()}: পেজ থেকে স্ট্রিম পাওয়া গেছে, টিভির নিজের প্লেয়ারে চালানো হচ্ছে", 4000)
+        web?.loadUrl("about:blank")
+        playStream(stream)
+    }
+
     private fun showPage(url: String) {
+        pageUrl = url
         nativeOn = false
         pageShown = true
         webLoaded = false
         exo?.stop()
         surface?.visibility = View.GONE
         web?.visibility = View.VISIBLE
-        notice("এই চ্যানেল ওয়েবসাইটের নিজের প্লেয়ারে চলছে", 4000)
+        notice("${channels.getOrNull(index)?.name.orEmpty()}: অ্যাপ এই পেজ থেকে স্ট্রিম পড়তে পারেনি, ওয়েবসাইটের নিজের প্লেয়ারে চলছে", 6000)
+        android.util.Log.w("ISPTV-LIFE", "page player: $url")
+        lastPictureProblem = "পেজ-প্লেয়ার (অ্যাপ স্ট্রিম পড়তে পারেনি)"
         web?.loadUrl(url)
     }
 
