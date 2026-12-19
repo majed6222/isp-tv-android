@@ -178,6 +178,10 @@ class LiveServerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A fault is written down and the app goes on, in place of closing.
+        CrashGuard.install(this)
+        CrashGuard.onCaught = { handler.post { if (!isFinishing && !isDestroyed) notice("একটা সমস্যা ধরা পড়েছিল, অ্যাপ বন্ধ হয়নি  •  Home-এ বিস্তারিত দেখাবে", 4000) } }
+        if (BuildConfigVersion.name.isEmpty()) BuildConfigVersion.name = try { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() } catch (e: Exception) { "" }
         // A TV channel or video stops the radio that may be playing in the background.
         RadioPlayback.stop(this)
         Config.init(this)
@@ -675,7 +679,8 @@ class LiveServerActivity : Activity() {
             if (LiveScanner.alive(link.url)) link.ms = SystemClock.uptimeMillis() - begin
         } catch (e: Exception) {
         } finally {
-            link.checked = true
+            // A check stopped half-way (the viewer moved to another channel) says nothing about the link.
+            if (!Thread.currentThread().isInterrupted) link.checked = true
         }
     }
 
@@ -1868,6 +1873,7 @@ class LiveServerActivity : Activity() {
     // Leaving the app closes this screen, so that the app comes back on Home.
     override fun onStop() {
         super.onStop()
+        CrashGuard.onCaught = null
         saveCheckedLinks()
         racePool?.shutdownNow()
         refresher.shutdown()
