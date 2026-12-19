@@ -644,6 +644,8 @@ class LiveServerActivity : Activity() {
             return
         }
         val id = ++probeId
+        // Until the race picks a link, the number points at this channel's own first link (never the last channel's).
+        linkAt = AllChannels.best(m)
         racePool?.shutdownNow()
         exo?.stop()
         notice("${channel.name}: ${m.links.size}টি লিংকের মধ্যে দ্রুততমটা খোঁজা হচ্ছে…", 4000)
@@ -744,8 +746,9 @@ class LiveServerActivity : Activity() {
                     }
                     link.lastChecked = System.currentTimeMillis()
                     linksChanged = true
+                    // Shown as soon as each link is measured (phone panel and the open link chooser).
+                    handler.post { if (id == speedFor && !isFinishing && !isDestroyed) { fillLinkPanel(); refreshLinkDialog() } }
                 }
-                handler.post { if (id == speedFor && !isFinishing && !isDestroyed) fillLinkPanel() }
             }
         } catch (e: Exception) { }
     }
@@ -803,9 +806,21 @@ class LiveServerActivity : Activity() {
         if (link.measured && link.segRatio > 0) " • ভিডিও " + (if (LiveScanner.isDash(link.url)) "≈" else "") +
             String.format(java.util.Locale.US, "%.1f×", 1 / link.segRatio) else ""
 
+    // The link chooser while it is open: its rows, so that speeds measured meanwhile show at once (on TV the
+    // chooser is the only place they show; it used to keep the values it had when it opened).
+    private var linkDialog: android.app.Dialog? = null
+    private val dialogRows = ArrayList<Triple<View, Int, AllChannels.Link>>()
+
+    private fun refreshLinkDialog() {
+        val dialog = linkDialog ?: return
+        if (!dialog.isShowing) return
+        val m = mergedOf(channels.getOrNull(index)) ?: return
+        val best = AllChannels.best(m)
+        for ((row, n, link) in dialogRows) setRowTexts(row as LinearLayout, n, link, n == linkAt, n == best, false)
+    }
+
     /** One link as a row: "1. Mrgify • 210 ms", a coloured speed and grade, a tick on the one playing. */
-    private fun linkRow(n: Int, link: AllChannels.Link, playing: Boolean, best: Boolean, compact: Boolean, action: () -> Unit): View {
-        val (label, color) = grade(link, best)
+    private fun linkRow(n: Int, link: AllChannels.Link, playing: Boolean, best: Boolean, compact: Boolean, action: () -> Unit): LinearLayout {
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(if (compact) 9 else 12), dp(14), dp(if (compact) 9 else 12))
@@ -821,19 +836,28 @@ class LiveServerActivity : Activity() {
             setOnClickListener { action() }
         }
         row.addView(TextView(this).apply {
-            text = (if (playing) "✓  " else "") + "লিংক ${n + 1}  •  ${link.source}" + (if (link.checked) "  •  $label" else "")
             textSize = if (compact) 14f else 16f
             maxLines = 1
-            setTextColor(if (playing) gold else Color.WHITE)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(TextView(this).apply {
-            text = if (link.ms == Long.MAX_VALUE) label else "●  ${link.ms} ms" + speedText(link)
             textSize = if (compact) 12f else 14f
-            setTextColor(color)
             setPadding(dp(10), dp(3), dp(10), dp(3))
-            background = box(Color.argb(40, Color.red(color), Color.green(color), Color.blue(color)), 12, Color.argb(120, Color.red(color), Color.green(color), Color.blue(color)))
         })
+        setRowTexts(row, n, link, playing, best, compact)
         return row
+    }
+
+    private fun setRowTexts(row: LinearLayout, n: Int, link: AllChannels.Link, playing: Boolean, best: Boolean, compact: Boolean) {
+        val (label, color) = grade(link, best)
+        (row.getChildAt(0) as? TextView)?.apply {
+            text = (if (playing) "✓  " else "") + "লিংক ${n + 1}  •  ${link.source}" + (if (link.checked) "  •  $label" else "")
+            setTextColor(if (playing) gold else Color.WHITE)
+        }
+        (row.getChildAt(1) as? TextView)?.apply {
+            text = if (link.ms == Long.MAX_VALUE) label else "●  ${link.ms} ms" + speedText(link)
+            setTextColor(color)
+            background = box(Color.argb(40, Color.red(color), Color.green(color), Color.blue(color)), 12, Color.argb(120, Color.red(color), Color.green(color), Color.blue(color)))
+        }
     }
 
     private fun chooseLink() {
@@ -861,12 +885,16 @@ class LiveServerActivity : Activity() {
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(rows)
         card.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        dialogRows.clear()
+        linkDialog = dialog
+        dialog.setOnDismissListener { if (linkDialog === dialog) { linkDialog = null; dialogRows.clear() } }
         for ((n, link) in links.withIndex()) {
             val row = linkRow(n, link, n == linkAt, n == best, false) {
                 dialog.dismiss()
                 tried.clear()
                 if (n != linkAt) switchLink(n, "")
             }
+            dialogRows.add(Triple(row, n, link))
             if (n == linkAt) focus = row
             rows.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         }
@@ -902,7 +930,10 @@ class LiveServerActivity : Activity() {
         })
         val m = mergedOf(channels.getOrNull(index)) ?: return
         val order = AllChannels.rank(m)
-        val shown = (listOf(linkAt) + order.filter { it != linkAt }).take(3).sortedBy { order.indexOf(it) }
+        // linkAt may still belong to the last channel for a moment (a new channel's link race runs in the
+        // background): only numbers this channel has are used. 2.43 crashed here (Index 7, Size 4).
+        val at = linkAt.takeIf { it in links.indices } ?: order.first()
+        val shown = (listOf(at) + order.filter { it != at }).take(3).filter { it in links.indices }.sortedBy { order.indexOf(it) }
         for (n in shown) {
             val link = links[n]
             panel.addView(linkRow(n, link, n == linkAt, n == order.first(), true) {
