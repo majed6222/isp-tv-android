@@ -388,7 +388,10 @@ class LiveServerActivity : Activity() {
             override fun shouldInterceptRequest(view: WebView?, request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? {
                 val asked = request?.url?.toString() ?: return null
                 if (jatra && pageShown && Regex("\\.(m3u8|mpd)($|[?#])|/(playlist|chunklist|manifest|index)\\.(m3u8?|mpd)|[?&](type|format)=(m3u8|hls)", RegexOption.IGNORE_CASE).containsMatchIn(asked)) {
-                    handler.post { takeStreamFromPage(asked) }
+                    // The headers the page's player really sent (its Referer is often the player's own site,
+                    // e.g. an embedded player from another domain, not the Jatrapala page).
+                    val sent = HashMap(request.requestHeaders ?: emptyMap())
+                    handler.post { takeStreamFromPage(asked, sent) }
                 }
                 return null
             }
@@ -1962,7 +1965,7 @@ class LiveServerActivity : Activity() {
     private val takenFrom = HashSet<String>()
     private var pageUrl = ""
 
-    private fun takeStreamFromPage(stream: String) {
+    private fun takeStreamFromPage(stream: String, sent: Map<String, String> = emptyMap()) {
         if (!pageShown || isFinishing || isDestroyed || exo == null) return
         if (!takenFrom.add(pageUrl)) return
         android.util.Log.i("ISPTV-LIFE", "stream taken from page $pageUrl: $stream")
@@ -1971,6 +1974,9 @@ class LiveServerActivity : Activity() {
         val headers = HashMap<String, String>()
         headers["Referer"] = pageUrl
         try { java.net.URL(pageUrl).let { headers["Origin"] = "${it.protocol}://${it.host}" + if (it.port > 0) ":${it.port}" else "" } } catch (e: Exception) { }
+        // What the page's player itself sent wins (Referer / Origin of an embedded player's site).
+        for ((k, v) in sent) if (k.equals("Referer", true) || k.equals("Origin", true)) headers[if (k.equals("Referer", true)) "Referer" else "Origin"] = v
+        android.util.Log.i("ISPTV-LIFE", "stream headers: Referer=${headers["Referer"]} Origin=${headers["Origin"]}")
         android.webkit.CookieManager.getInstance().getCookie(stream)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
         httpFactory?.setDefaultRequestProperties(headers)
         web?.loadUrl("about:blank")
