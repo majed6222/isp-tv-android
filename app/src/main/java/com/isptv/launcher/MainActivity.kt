@@ -561,6 +561,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A fault is written down and the app goes on, in place of closing.
+        CrashGuard.install(this)
+        if (BuildConfigVersion.name.isEmpty()) BuildConfigVersion.name = try { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() } catch (e: Exception) { "" }
         Config.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Always start on Home. Choosing a source opens its channel directly.
@@ -743,7 +746,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.42.1", sp(10f), soft))
+        chip.addView(label("  •  v2.43", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1243,7 +1246,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.42.1")
+            .setTitle("ISP TV 2.43")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1490,7 +1493,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.42.1  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.43  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -3084,6 +3087,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        showCrashNote()
         onScreen = true
         RadioPlayback.listen(radioChanged)
         // Coming back to the app also starts on Home.
@@ -3097,6 +3101,21 @@ class MainActivity : Activity() {
             homeHandler.post(homeTick)
         }
         if (webView == null) attachRadioBar()
+    }
+
+    /** After a fault, Home shows what happened once, so that it can be sent to be fixed. */
+    private fun showCrashNote() {
+        val note = CrashGuard.takeNote() ?: return
+        AlertDialog.Builder(this)
+            .setTitle("অ্যাপে একটা সমস্যা ধরা পড়েছিল")
+            .setMessage("এই লেখাটার স্ক্রিনশট বা কপি পাঠালে সমস্যাটা ঠিক করা যাবে।\n\n" + note.take(1800))
+            .setPositiveButton("কপি করুন") { _, _ ->
+                val clip = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clip.setPrimaryClip(android.content.ClipData.newPlainText("ISP TV error", note))
+                android.widget.Toast.makeText(this, "কপি হয়েছে", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("ঠিক আছে", null)
+            .show()
     }
 
     // ---------------------------------------------------------------- The radio bar on Home

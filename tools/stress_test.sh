@@ -1,0 +1,51 @@
+#!/bin/bash
+# Automatic test of "সব চ্যানেল" on an emulator: watches, changes channels, opens the list, again and again,
+# and writes down every time the app leaves the channel screen, crashes, or stops answering.
+# Usage: stress_test.sh <name> <rounds>
+NAME=${1:-test}; ROUNDS=${2:-60}
+PKG=com.isptv.launcher
+OUT=out-$NAME; mkdir -p $OUT
+REPORT=$OUT/report.txt; : > $REPORT
+log() { echo "$*" | tee -a $REPORT; }
+shot() { adb exec-out screencap -p > $OUT/$1.png 2>/dev/null; }
+open_all() {
+  adb shell am start -n $PKG/.LiveServerActivity \
+    --es url https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/playlists.json \
+    --es name "সব চ্যানেল" --ez all true >/dev/null 2>&1
+}
+on_screen() { adb shell dumpsys activity activities 2>/dev/null | grep -E "mResumedActivity|topResumedActivity" | grep -q LiveServerActivity; }
+alive() { [ -n "$(adb shell pidof $PKG 2>/dev/null | tr -d '\r')" ]; }
+
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity >/dev/null 2>&1; sleep 15
+open_all
+log "== $NAME: opened সব চ্যানেল"
+for i in $(seq 1 24); do sleep 5; on_screen || break; done
+shot 01-opened
+EXITS=0
+check() {
+  if ! alive; then EXITS=$((EXITS+1)); log "!! round $1 ($2): the app process is gone"; shot exit-$1; adb shell am start -n $PKG/.MainActivity >/dev/null 2>&1; sleep 8; open_all; sleep 20;
+  elif ! on_screen; then EXITS=$((EXITS+1)); log "!! round $1 ($2): left the channel screen -> $(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -1 | tr -d '\r')"; shot exit-$1; open_all; sleep 20; fi
+}
+# Watching one channel for 90 seconds.
+for i in 1 2 3; do sleep 30; check 0 "watching"; done
+shot 02-watched
+for r in $(seq 1 $ROUNDS); do
+  case $((RANDOM % 6)) in
+    0|1) adb shell input keyevent KEYCODE_DPAD_UP; act="next channel"; sleep $((3 + RANDOM % 6)) ;;
+    2)   adb shell input keyevent KEYCODE_DPAD_DOWN; act="previous channel"; sleep $((3 + RANDOM % 6)) ;;
+    3)   adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 2; act="list"
+         T0=$(date +%s%N); adb shell input keyevent KEYCODE_DPAD_DOWN; adb shell input keyevent KEYCODE_DPAD_DOWN; adb shell input keyevent KEYCODE_DPAD_DOWN
+         adb shell input keyevent KEYCODE_DPAD_CENTER; T1=$(date +%s%N); act="list+open ($(( (T1-T0)/1000000 )) ms for keys)"; sleep 6 ;;
+    4)   for k in 1 2 3 4 5; do adb shell input keyevent KEYCODE_DPAD_UP; sleep 0.4; done; act="fast channel changes"; sleep 8 ;;
+    5)   sleep 20; act="watching 20s" ;;
+  esac
+  check $r "$act"
+  [ $((r % 15)) -eq 0 ] && shot round-$r
+done
+log "== $NAME: $ROUNDS rounds, $EXITS exits"
+adb logcat -d > $OUT/logcat.txt
+grep -nE "FATAL EXCEPTION|ISPTV-CRASH|ANR in $PKG|Process: $PKG|am_crash|am_anr|Force finishing|beginning of crash" $OUT/logcat.txt | head -80 >> $REPORT
+grep -nA25 -E "FATAL EXCEPTION|ISPTV-CRASH" $OUT/logcat.txt | head -200 > $OUT/errors.txt
+echo "---- errors"; cat $OUT/errors.txt | head -120
+cat $REPORT
