@@ -104,6 +104,9 @@ class YouTubeActivity : Activity() {
                     textSize = 18f
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
+                    // Touch only: the remote's focus must not reach ⌂ (it closed the screen on TV boxes with touch).
+                    isFocusable = false
+                    isFocusableInTouchMode = false
                     setOnClickListener { action() }
                 }, LinearLayout.LayoutParams(dp(48), dp(56)))
             }

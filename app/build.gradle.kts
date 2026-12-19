@@ -47,6 +47,11 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    // Unit tests run on the computer (gradle testDebugUnitTest), not on a phone.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -59,4 +64,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // FFmpeg audio decoders (AC3, E-AC3 …), used only when the device cannot play a sound format itself.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+    // Tests only, not inside the app.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

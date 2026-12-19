@@ -70,6 +70,7 @@ class LiveServerActivity : Activity() {
     private var allMode = false
     private val merged = HashMap<String, AllChannels.Merged>()
     private var linkAt = 0
+    private var homeAskedAt = 0L
     private var linkPanel: LinearLayout? = null
     // The sections of the list that are open (null: not decided yet), and the section titles in list order.
     private var openGroups: HashSet<String>? = null
@@ -256,6 +257,11 @@ class LiveServerActivity : Activity() {
                     textSize = 18f
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
+                    // Touch only: the remote's focus must never land here. On a TV box that reports a
+                    // touch screen, ◀/▼ in the list moved onto these buttons and OK pressed ⌂, which
+                    // closed the screen (found by the emulator stress test, 5–11 times in 60 rounds).
+                    isFocusable = false
+                    isFocusableInTouchMode = false
                     setOnClickListener { action() }
                 }, LinearLayout.LayoutParams(dp(48), dp(56)))
             }
@@ -275,7 +281,15 @@ class LiveServerActivity : Activity() {
                 }
                 if (Build.VERSION.SDK_INT >= 26) add("▣") { enterPip() }
             }
-            add("⌂") { finish() }
+            // Leaving needs a second press within 3 seconds, so that a stray touch does not close the channel.
+            add("⌂") {
+                val now = SystemClock.uptimeMillis()
+                if (now - homeAskedAt < 3000) finish()
+                else {
+                    homeAskedAt = now
+                    notice("Home-এ যেতে ⌂ আবার চাপুন", 3000)
+                }
+            }
             buttonsView = buttons
         }
         list = ListView(this).apply {

@@ -26,6 +26,9 @@ jobs:
           gradle-version: "8.9"
       - name: Compile check (no signing key needed, nothing uploaded)
         run: gradle :app:compileReleaseKotlin :app:processReleaseResources
+      # The unit tests (link ranking, channel matching, playlist reading, scan completion) must pass before any release.
+      - name: Unit tests
+        run: gradle :app:testDebugUnitTest
       - name: Prepare signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
