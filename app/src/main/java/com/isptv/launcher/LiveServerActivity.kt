@@ -1503,9 +1503,14 @@ class LiveServerActivity : Activity() {
         currentLink()?.let { it.fails++; it.lastFail = System.currentTimeMillis(); linksChanged = true }
         val name = channels.getOrNull(index)?.name.orEmpty()
         val kind = if (codecs.contains("hvc") || codecs.contains("hev") || codecs.contains("hevc", true)) "HEVC/H.265" else codecs.ifEmpty { "এই ভিডিও" }
+        val url = currentUrl()
         if (canAutoSwitch()) {
             notice("$name: লিংক ${linkAt + 1}-এর ছবি ($kind) এই ডিভাইসে চলছে না, অন্য লিংক চেষ্টা হচ্ছে…", 4000)
             nextLink(true)
+        } else if (jatra && url != null) {
+            // Jatrapala: the channel's own web page has its own player; it is tried before giving up.
+            notice("$name: ছবি ($kind) এই প্লেয়ারে আসছে না, চ্যানেলের নিজের পেজে চালানো হচ্ছে…", 5000)
+            showPage(url)
         } else {
             notice("$name: শুধু শব্দ আসছে — এর ভিডিও ($kind) এই ডিভাইস চালাতে পারে না। অন্য কোনো লিংকও নেই।", 8000)
         }
