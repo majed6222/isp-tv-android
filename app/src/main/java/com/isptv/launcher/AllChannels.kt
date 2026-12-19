@@ -70,7 +70,9 @@ object AllChannels {
         val faded = ((now - maxOf(l.lastFail, l.lastOk)) / day).toInt().coerceAtLeast(0)
         l.buffers = ((parts[6].toIntOrNull() ?: 0) - faded).coerceAtLeast(0)
         l.fails = ((parts[7].toIntOrNull() ?: 0) - faded).coerceAtLeast(0)
-        l.segFails = ((parts.getOrNull(8)?.toIntOrNull() ?: 0) - faded).coerceAtLeast(0)
+        // Failed speed tests fade from the time of the last test.
+        val testFaded = ((now - checkedAt) / day).toInt().coerceAtLeast(0)
+        l.segFails = ((parts.getOrNull(8)?.toIntOrNull() ?: 0) - testFaded).coerceAtLeast(0)
         l.segFailReason = parts.getOrNull(9).orEmpty()
         if (now - checkedAt > freshHours * 3_600_000L) return
         val ms = parts[1].toLongOrNull() ?: -1
