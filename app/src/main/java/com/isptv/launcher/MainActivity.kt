@@ -561,6 +561,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A fault is written down and the app goes on, in place of closing.
+        CrashGuard.install(this)
+        if (BuildConfigVersion.name.isEmpty()) BuildConfigVersion.name = try { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() } catch (e: Exception) { "" }
         Config.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Always start on Home. Choosing a source opens its channel directly.
@@ -743,7 +746,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.42.1", sp(10f), soft))
+        chip.addView(label("  •  v2.43", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1243,7 +1246,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.42.1")
+            .setTitle("ISP TV 2.43")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1490,7 +1493,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.42.1  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.43  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -2047,10 +2050,13 @@ class MainActivity : Activity() {
             }
             homeHandler.post { if (run == scanRun) showFound(cached, "লোকাল নেটওয়ার্ক খোঁজা হচ্ছে…", true) }
             val local = LiveScanner.localCandidates(this, listed, wide = force) { run != scanRun || isFinishing || isDestroyed || !onScreen }
-            val candidates = (local + listed).distinctBy { it.url.lowercase() }
+            // Candidates a partial scan never reached go first this time.
+            val leftKey = "scan_left_" + Integer.toHexString(key.hashCode())
+            val leftBefore = prefs.getString(leftKey, "").orEmpty().split("\n").filter { it.isNotBlank() }.toHashSet()
+            val candidates = (local + listed).distinctBy { it.url.lowercase() }.sortedByDescending { it.url in leftBefore }
             val found = ArrayList<LiveScanner.Server>()
             fun snapshot() = synchronized(found) { found.sortedBy { it.name.lowercase() } }
-            LiveScanner.scan(candidates, { run != scanRun || isFinishing || isDestroyed || !onScreen },
+            val outcome = LiveScanner.scan(candidates, { run != scanRun || isFinishing || isDestroyed || !onScreen },
                 { done, total ->
                     if (done % 10 == 0 && done < total) {
                         homeHandler.post { if (run == scanRun) showFound(snapshot(), "স্ক্যান হচ্ছে… $done/$total", true) }
@@ -2060,16 +2066,29 @@ class MainActivity : Activity() {
                     synchronized(found) { found.add(server) }
                     homeHandler.post { if (run == scanRun) showFound(snapshot(), "স্ক্যান হচ্ছে…", true) }
                 })
-            // A scan stopped half way (Home was left) keeps the last full result.
+            android.util.Log.i("ISPTV-SCAN", "scan of $key: $outcome")
+            prefs.edit().putString("scan_last_" + Integer.toHexString(key.hashCode()),
+                "${System.currentTimeMillis()}\t${outcome.total}\t${outcome.completed}\t${outcome.discovered}\t${outcome.timedOut}\t${outcome.cancelled}").apply()
+            // Only a scan that asked every candidate counts as this network's full scan (its time is saved).
+            // A partial one (time limit, or Home was left) adds what it found to the last full result,
+            // keeps the old full-scan time, and remembers the candidates it did not reach.
             if (run == scanRun && onScreen) {
-                val result = snapshot()
+                val full = outcome.completedFully
+                val result = if (full) snapshot() else (snapshot() + cached).distinctBy { it.url.lowercase() }.sortedBy { it.name.lowercase() }
                 saveFound(key, result)
-                prefs.edit().putLong("scan_time_" + Integer.toHexString(key.hashCode()), System.currentTimeMillis()).apply()
+                prefs.edit().apply {
+                    if (full) putLong("scan_time_" + Integer.toHexString(key.hashCode()), System.currentTimeMillis())
+                    putString(leftKey, outcome.left.joinToString("\n") { it.url })
+                }.apply()
+                val partNote = if (full) "" else "   •   আংশিক স্ক্যান ${outcome.completed}/${outcome.total}" +
+                    (if (outcome.timedOut) " (সময় শেষ)" else "") + ", বাকিগুলো পরের স্ক্যানে আগে দেখা হবে"
                 homeHandler.post {
                     if (run == scanRun) {
-                        scannedKey = key
-                        scannedAt = SystemClock.elapsedRealtime()
-                        showFound(result, foundSummary(result) + LiveScanner.localShort().let { if (it.isEmpty()) "" else "   •   $it" }, true)
+                        if (full) {
+                            scannedKey = key
+                            scannedAt = SystemClock.elapsedRealtime()
+                        }
+                        showFound(result, foundSummary(result) + partNote + LiveScanner.localShort().let { if (it.isEmpty()) "" else "   •   $it" }, true)
                         LiveScanner.localReport().takeIf { it.isNotEmpty() }?.let {
                             prefs.edit().putString("scan_report_${key.hashCode()}", it).apply()
                         }
@@ -3084,6 +3103,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        showCrashNote()
         onScreen = true
         RadioPlayback.listen(radioChanged)
         // Coming back to the app also starts on Home.
@@ -3097,6 +3117,21 @@ class MainActivity : Activity() {
             homeHandler.post(homeTick)
         }
         if (webView == null) attachRadioBar()
+    }
+
+    /** After a fault, Home shows what happened once, so that it can be sent to be fixed. */
+    private fun showCrashNote() {
+        val note = CrashGuard.takeNote() ?: return
+        AlertDialog.Builder(this)
+            .setTitle("অ্যাপে একটা সমস্যা ধরা পড়েছিল")
+            .setMessage("এই লেখাটার স্ক্রিনশট বা কপি পাঠালে সমস্যাটা ঠিক করা যাবে।\n\n" + note.take(1800))
+            .setPositiveButton("কপি করুন") { _, _ ->
+                val clip = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clip.setPrimaryClip(android.content.ClipData.newPlainText("ISP TV error", note))
+                android.widget.Toast.makeText(this, "কপি হয়েছে", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("ঠিক আছে", null)
+            .show()
     }
 
     // ---------------------------------------------------------------- The radio bar on Home

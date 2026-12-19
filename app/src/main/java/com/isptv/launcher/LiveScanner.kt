@@ -26,7 +26,8 @@ import java.util.concurrent.atomic.AtomicInteger
 object LiveScanner {
     class Candidate(val url: String, val name: String)
     class Server(val name: String, val url: String, val channels: Int)
-    class Channel(val group: String, val name: String, val url: String, val logo: String = "", val epgId: String = "")
+    /** [key]: in "সব চ্যানেল", the channel's merge key (AllChannels.Merged.key); empty elsewhere. */
+    class Channel(val group: String, val name: String, val url: String, val logo: String = "", val epgId: String = "", val key: String = "")
 
     private const val AGENT = "ISP-TV"
     private const val PARALLEL = 40
@@ -420,6 +421,23 @@ object LiveScanner {
     fun download(address: String): String? = fetch(address, 6000, 6000, 400_000)?.takeIf { it.status == 200 }?.text
 
     /**
+     * How a scan ended. Only a scan with [completedFully] may count as this network's full scan;
+     * a scan stopped by the time limit or by leaving Home is partial, and [left] holds the candidates
+     * it never asked (they go first in the next scan).
+     */
+    class ScanResult(
+        val total: Int,
+        val completed: Int,
+        val discovered: Int,
+        val timedOut: Boolean,
+        val cancelled: Boolean,
+        val left: List<Candidate>
+    ) {
+        val completedFully get() = !timedOut && !cancelled && completed == total
+        override fun toString() = "total=$total completed=$completed discovered=$discovered timedOut=$timedOut cancelled=$cancelled"
+    }
+
+    /**
      * Asks every candidate once. [found] is called from a worker thread for each live TV server.
      * [cancelled] is checked often, so that the work stops soon after the screen is left.
      */
@@ -428,32 +446,42 @@ object LiveScanner {
         cancelled: () -> Boolean,
         progress: (done: Int, total: Int) -> Unit,
         found: (Server) -> Unit
-    ) {
+    ): ScanResult {
         val pool = Executors.newFixedThreadPool(PARALLEL) { runnable ->
             Thread(runnable).apply { isDaemon = true }
         }
         val done = AtomicInteger(0)
+        val discovered = AtomicInteger(0)
+        // A candidate counts as asked only when its probe ran to the end without being stopped.
+        val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         for (candidate in candidates) {
             pool.execute {
                 try {
-                    probeOne(candidate, cancelled, found)
+                    if (probeOne(candidate, cancelled) { discovered.incrementAndGet(); found(it) }) asked.add(candidate.url)
                 } finally {
                     progress(done.incrementAndGet(), candidates.size)
                 }
             }
         }
         pool.shutdown()
+        var timedOut = false
         try {
-            if (!pool.awaitTermination(SCAN_SECONDS, TimeUnit.SECONDS)) pool.shutdownNow()
+            if (!pool.awaitTermination(SCAN_SECONDS, TimeUnit.SECONDS)) { timedOut = true; pool.shutdownNow() }
         } catch (e: InterruptedException) {
+            timedOut = true
             pool.shutdownNow()
         }
+        val left = candidates.filter { it.url !in asked }
+        return ScanResult(candidates.size, asked.size, discovered.get(), timedOut, cancelled(), left)
     }
 
-    private fun probeOne(candidate: Candidate, cancelled: () -> Boolean, found: (Server) -> Unit) {
-        if (cancelled()) return
-        val server = probe(candidate) ?: return
-        if (!cancelled()) found(server)
+    /** Returns true when the candidate was really asked (not skipped or stopped half way). */
+    private fun probeOne(candidate: Candidate, cancelled: () -> Boolean, found: (Server) -> Unit): Boolean {
+        if (cancelled()) return false
+        val server = probe(candidate)
+        if (Thread.currentThread().isInterrupted || cancelled()) return false
+        if (server != null) found(server)
+        return true
     }
 
     private fun probe(candidate: Candidate): Server? {
@@ -557,18 +585,28 @@ object LiveScanner {
      * It is smooth when the piece arrives in at most 60% of its own playing time.
      * Returns false when the stream is not a plain .m3u8 list (nothing to measure) or is too slow.
      */
-    fun smooth(url: String): Boolean {
+    fun smooth(url: String): Boolean = segmentRatio(url).let { it != null && it <= 0.6 }
+
+    /**
+     * Real video speed of a stream: one piece of video is downloaded and its download time is divided by
+     * its playing time (0.2 = arrives 5 times faster than it plays; above 1 = the picture will stop).
+     * HLS: one real piece of the lightest picture version is timed (one piece; the player may later pick
+     * another version, so this is a good guide, not a guarantee).
+     * DASH: no piece is downloaded; only the description's answer time against 2.5 seconds (an estimate).
+     * Null when nothing could be measured; [why] then says why.
+     */
+    fun segmentRatio(url: String, why: (String) -> Unit = {}): Double? {
         try {
             // DASH: the stream description has to arrive within 1.5 seconds; its pieces are not timed.
             if (isDash(url)) {
                 val start = System.nanoTime()
-                val reply = fetch(url, 3000, 4000, 2_000_000) ?: return false
-                return reply.status == 200 && reply.text.contains("<MPD") && !reply.text.contains("ContentProtection") &&
-                    (System.nanoTime() - start) / 1_000_000 < 1500
+                val reply = fetch(url, 3000, 4000, 2_000_000) ?: return null.also { why("DASH: no answer") }
+                if (reply.status != 200 || !reply.text.contains("<MPD") || reply.text.contains("ContentProtection")) return null.also { why("DASH: bad or locked description") }
+                return (System.nanoTime() - start) / 1e9 / 2.5
             }
-            if (!url.contains(".m3u8", ignoreCase = true)) return false
+            if (!url.contains(".m3u8", ignoreCase = true)) return null.also { why("not HLS or DASH: nothing to measure") }
             var listUrl = url
-            var text = fetch(listUrl, 3000, 5000, 300_000)?.takeIf { it.status == 200 }?.text ?: return false
+            var text = fetch(listUrl, 3000, 5000, 300_000)?.takeIf { it.status == 200 }?.text ?: return null.also { why("list did not load") }
             if (text.contains("#EXT-X-STREAM-INF")) {
                 // The lightest picture version is measured: the player moves to a lighter one when the line is slow.
                 var best: String? = null
@@ -580,8 +618,8 @@ object LiveScanner {
                     val next = lines.drop(i + 1).map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: continue
                     if (rate < bestRate) { bestRate = rate; best = next }
                 }
-                listUrl = absolute(best ?: return false, listUrl) ?: return false
-                text = fetch(listUrl, 3000, 5000, 300_000)?.takeIf { it.status == 200 }?.text ?: return false
+                listUrl = absolute(best ?: return null.also { why("master list has no variant") }, listUrl) ?: return null.also { why("bad variant address") }
+                text = fetch(listUrl, 3000, 5000, 300_000)?.takeIf { it.status == 200 }?.text ?: return null.also { why("variant list did not load") }
             }
             // The last complete piece is used: [duration, address].
             var duration = 0.0
@@ -595,8 +633,8 @@ object LiveScanner {
                     duration = 0.0
                 }
             }
-            val (seconds, ref) = piece ?: return false
-            val address = absolute(ref, listUrl) ?: return false
+            val (seconds, ref) = piece ?: return null.also { why("no video piece in list") }
+            val address = absolute(ref, listUrl) ?: return null.also { why("bad piece address") }
             val start = System.nanoTime()
             val connection = URL(address).openConnection() as HttpURLConnection
             var bytes = 0L
@@ -604,7 +642,7 @@ object LiveScanner {
                 connection.connectTimeout = 3000
                 connection.readTimeout = 6000
                 connection.setRequestProperty("User-Agent", AGENT)
-                if (connection.responseCode != 200) return false
+                if (connection.responseCode != 200) return null.also { why("piece answered ${connection.responseCode}") }
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(16384)
                     while (bytes < 8_000_000) {
@@ -617,9 +655,11 @@ object LiveScanner {
                 connection.disconnect()
             }
             val took = (System.nanoTime() - start) / 1e9
-            return bytes > 1000 && took <= seconds * 0.6
+            if (bytes <= 1000 || seconds <= 0) return null.also { why("piece empty") }
+            return took / seconds
         } catch (e: Exception) {
-            return false
+            why(e.javaClass.simpleName)
+            return null
         }
     }
 

@@ -11,15 +11,76 @@ object AllChannels {
 
     class Source(val name: String, val url: String, val languages: Boolean, val radio: Boolean)
 
-    /** One address of a channel. ms = how long the stream took to answer (Long.MAX_VALUE: not checked yet). */
+    /**
+     * One address of a channel and what is known of its health.
+     * ms = how long the stream list took to answer (Long.MAX_VALUE: no answer or not asked yet).
+     * segRatio = download time of one video piece / its playing time (NaN: not measured); 0.3 is good, above 1 stalls.
+     * buffers / fails = times it stalled / failed while being watched (they count down again with time).
+     */
     class Link(val url: String, val source: String) {
         @Volatile var ms = Long.MAX_VALUE
-        @Volatile var smooth = true
         @Volatile var checked = false
+        @Volatile var segRatio = Double.NaN
+        @Volatile var lastChecked = 0L
+        @Volatile var lastOk = 0L
+        @Volatile var lastFail = 0L
+        @Volatile var buffers = 0
+        @Volatile var fails = 0
+        /** Video speed tests that could not be done (no piece, error): each pushes the link back a little. */
+        @Volatile var segFails = 0
+        /** Why the last video speed test failed, kept for the report ("" = it did not fail). */
+        @Volatile var segFailReason = ""
         val dead get() = checked && ms == Long.MAX_VALUE
+        /** Smooth unless measured slow, or it stalled more often than it played well. */
+        val smooth get() = !(segRatio > 0.6) && buffers < 2
+        val measured get() = !segRatio.isNaN()
+
+        /**
+         * Lower is better. A measured video speed counts most (0.25 → 250); a link only timed on its list
+         * answer comes after the well-measured ones (600 + half its answer time). Each recent stall or
+         * failure while watching pushes it back, so an old "good" result is not trusted for ever.
+         */
+        fun score(): Double {
+            val base = if (measured) segRatio * 1000 else 600.0 + minOf(ms, 4000L) / 2.0
+            return base + buffers * 400.0 + fails * 800.0 + minOf(segFails, 3) * 150.0
+        }
     }
 
-    class Merged(val key: String, var channel: LiveScanner.Channel, @Volatile var links: List<Link>)
+    /** [key] is the merge key, also kept in each channel shown (LiveScanner.Channel.key). */
+    class Merged(val key: String, var channel: LiveScanner.Channel, @Volatile var links: List<Link>, val country: String = "")
+
+    // ---------------------------------------------------------------- Link health, kept between visits
+
+    /**
+     * One line per link: url, ms (-1 none), segRatio (-1 unknown), lastChecked, lastOk, lastFail, buffers, fails,
+     * segFails, segFailReason (the last two were added later; older lines without them still read).
+     * Speeds older than [freshHours] are not used (the link is asked again); stalls and failures fade after a day each.
+     */
+    fun healthLine(l: Link) = listOf(l.url, if (l.ms == Long.MAX_VALUE) -1 else l.ms,
+        if (l.measured) "%.3f".format(java.util.Locale.US, l.segRatio) else "-1",
+        l.lastChecked, l.lastOk, l.lastFail, l.buffers, l.fails, l.segFails, l.segFailReason.replace('\t', ' ')).joinToString("\t")
+
+    fun applyHealth(l: Link, parts: List<String>, freshHours: Int, now: Long = System.currentTimeMillis()) {
+        if (parts.size < 8) return
+        val checkedAt = parts[3].toLongOrNull() ?: 0L
+        l.lastOk = parts[4].toLongOrNull() ?: 0L
+        l.lastFail = parts[5].toLongOrNull() ?: 0L
+        val day = 86_400_000L
+        // A stall or failure counts for about a day; a later good playback forgives it sooner.
+        val faded = ((now - maxOf(l.lastFail, l.lastOk)) / day).toInt().coerceAtLeast(0)
+        l.buffers = ((parts[6].toIntOrNull() ?: 0) - faded).coerceAtLeast(0)
+        l.fails = ((parts[7].toIntOrNull() ?: 0) - faded).coerceAtLeast(0)
+        l.segFails = ((parts.getOrNull(8)?.toIntOrNull() ?: 0) - faded).coerceAtLeast(0)
+        l.segFailReason = parts.getOrNull(9).orEmpty()
+        if (now - checkedAt > freshHours * 3_600_000L) return
+        val ms = parts[1].toLongOrNull() ?: -1
+        // A link with no answer is asked again when opened; only answers are kept.
+        if (ms < 0) return
+        l.checked = true
+        l.ms = ms
+        l.lastChecked = checkedAt
+        parts[2].toDoubleOrNull()?.takeIf { it >= 0 }?.let { l.segRatio = it }
+    }
 
     private const val ADDRESS = "https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/playlists.json"
 
@@ -74,19 +135,58 @@ object AllChannels {
         return if (short.length >= 3) short else full.ifEmpty { signs.replace(base, "") }
     }
 
-    /** Channels from every list put together. The lists' own order decides which name and logo are shown. */
+    private val countryWords = mapOf(
+        "bd" to "BD", "bangladesh" to "BD", "in" to "IN", "india" to "IN", "indian" to "IN",
+        "uk" to "UK", "us" to "US", "usa" to "US", "pk" to "PK", "pakistan" to "PK", "np" to "NP", "nepal" to "NP")
+    private val word = Regex("[\\p{L}\\p{N}]+")
+
+    /**
+     * The country a list entry says it is from, if it says: a country word in its name ("Colors UK"),
+     * the ending of its programme-guide id ("colors.uk") or its list group ("India | Hindi"). Empty when unknown.
+     */
+    fun countryOf(c: LiveScanner.Channel): String {
+        fun from(text: String) = word.findAll(text.lowercase()).mapNotNull { countryWords[it.value] }.firstOrNull()
+        val epgEnd = c.epgId.substringAfterLast('.', "").lowercase()
+        return from(c.name) ?: countryWords[epgEnd] ?: from(c.group) ?: ""
+    }
+
+    /**
+     * Channels from every list put together. The lists' own order decides which name and logo are shown.
+     * The same name from different countries stays apart ("Colors UK" and "Colors India" are two channels);
+     * an entry that names no country joins the first one of that name. The second and later countries
+     * show their country after the name.
+     */
     fun merge(lists: List<Pair<Source, List<LiveScanner.Channel>>>): List<Merged> {
         val byKey = LinkedHashMap<String, Merged>()
+        val firstOfName = HashMap<String, String>()
+        // The same programme-guide id is the strongest sign of the same channel: it decides before the name.
+        val byEpg = HashMap<String, String>()
         val seenUrl = HashSet<String>()
         for ((source, channels) in lists) {
             for (channel in channels) {
                 if (!seenUrl.add(channel.url)) continue
-                val key = key(channel.name)
-                if (key.isEmpty()) continue
-                val old = byKey[key]
+                val name = key(channel.name)
+                if (name.isEmpty()) continue
+                val country = countryOf(channel)
+                val first = firstOfName[name]
+                val epg = channel.epgId.trim().lowercase()
+                val bucket = when {
+                    epg.isNotEmpty() && byEpg[epg] != null && byEpg[epg]!!.substringBefore('#') == name -> byEpg[epg]!!
+                    first == null -> name
+                    country.isEmpty() -> first
+                    byKey[first]?.country.let { it == country || it.isNullOrEmpty() } -> first
+                    else -> "$name#$country"
+                }
+                val old = byKey[bucket]
                 if (old == null) {
-                    byKey[key] = Merged(key, channel, listOf(Link(channel.url, source.name)))
+                    val shown = if (bucket == name) channel
+                        else LiveScanner.Channel(channel.group, "${channel.name.trim()} ($country)".takeIf { !channel.name.contains(country, true) } ?: channel.name,
+                            channel.url, channel.logo, channel.epgId)
+                    byKey[bucket] = Merged(bucket, shown, listOf(Link(channel.url, source.name)), country)
+                    if (first == null) firstOfName[name] = bucket
+                    if (epg.isNotEmpty()) byEpg.putIfAbsent(epg, bucket)
                 } else {
+                    if (epg.isNotEmpty()) byEpg.putIfAbsent(epg, bucket)
                     old.links = old.links + Link(channel.url, source.name)
                     // A logo or programme-guide id found in a later list fills the gap.
                     val c = old.channel
@@ -94,6 +194,8 @@ object AllChannels {
                         old.channel = LiveScanner.Channel(c.group, c.name, c.url,
                             c.logo.ifEmpty { channel.logo }, c.epgId.ifEmpty { channel.epgId })
                     }
+                    // The first entry named no country, a later one does: the group now has that country.
+                    if (old.country.isEmpty() && country.isNotEmpty()) byKey[bucket] = Merged(old.key, old.channel, old.links, country)
                 }
             }
         }
@@ -102,13 +204,13 @@ object AllChannels {
 
     /**
      * The links' numbers stay as they are (link 12 stays link 12); this gives the order to try them in:
-     * smooth ones by speed, then ones that buffer, then ones not checked yet, dead ones last.
+     * answered links by score (measured video speed, then list answer time, minus stalls and failures),
+     * then ones not checked yet, dead ones last.
      */
     fun rank(merged: Merged): List<Int> = merged.links.indices.sortedWith(compareBy<Int>(
         { merged.links[it].dead },
         { !merged.links[it].checked },
-        { !merged.links[it].smooth },
-        { merged.links[it].ms }))
+        { merged.links[it].score() }))
 
     fun best(merged: Merged): Int = rank(merged).firstOrNull() ?: 0
 

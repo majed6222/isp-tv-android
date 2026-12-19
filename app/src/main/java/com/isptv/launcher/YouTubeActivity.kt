@@ -66,6 +66,9 @@ class YouTubeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A fault is written down and the app goes on, in place of closing.
+        CrashGuard.install(this)
+        if (BuildConfigVersion.name.isEmpty()) BuildConfigVersion.name = try { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() } catch (e: Exception) { "" }
         // A TV channel or video stops the radio that may be playing in the background.
         RadioPlayback.stop(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -101,6 +104,9 @@ class YouTubeActivity : Activity() {
                     textSize = 18f
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
+                    // Touch only: the remote's focus must not reach ⌂ (it closed the screen on TV boxes with touch).
+                    isFocusable = false
+                    isFocusableInTouchMode = false
                     setOnClickListener { action() }
                 }, LinearLayout.LayoutParams(dp(48), dp(56)))
             }
