@@ -15,7 +15,7 @@ hint='channel_logo|/api/channels|LiveTV|live tv|live-tv|iptv|\.m3u8|videojs|hls\
 
 probe() { # url -> "url|status|kind|channels"
   local u=$1 page code kind n
-  code=$(curl -s -m 4 -A "$UA" -o $T/pg.$$ -w "%{http_code}" "$u" 2>/dev/null)
+  code=$(curl -sL --max-redirs 3 -m 6 -A "$UA" -o $T/pg.$$ -w "%{http_code}" "$u" 2>/dev/null)
   [ "$code" = "000" ] && return
   kind=web; n=0
   if grep -q "#EXTM3U" $T/pg.$$ 2>/dev/null; then kind=m3u; n=$(grep -c "^#EXTINF" $T/pg.$$)
@@ -56,8 +56,8 @@ if [ "$QUICK" = "quick" ] || [ -z "$ME" ]; then echo "skipped"; else
 fi
 
 echo
-echo "== 3. Known BDIX servers (bdix_live.txt)"
-curl -s -m 10 $RAW/app/src/main/assets/bdix_live.txt | grep -vE '^\s*(#|$)' | cut -f1 > $T/known.txt
+echo "== 3. Known BDIX servers (bdix_live.txt) and the ISP server the app always tries"
+{ echo "http://172.17.50.112/"; curl -s -m 10 $RAW/app/src/main/assets/bdix_live.txt | grep -vE '^\s*(#|$)' | cut -f1; } > $T/known.txt
 echo "listed: $(wc -l < $T/known.txt)"
 xargs -P 32 -I{} bash -c 'probe "$@"' _ {} < $T/known.txt > $T/known_ok.txt 2>/dev/null
 echo "answering from this network: $(wc -l < $T/known_ok.txt)"
@@ -90,14 +90,16 @@ done
 
 echo
 echo "== 6. YouTube live links (youtube.json): live now?"
-curl -s -m 10 $RAW/app/src/main/assets/youtube.json | jq -r '.[] | "\(.name)|\(.url)"' | while IFS='|' read -r name url; do
-  page=$(curl -s -m 10 -A "$UA" -H "Accept-Language: en" "$url")
-  if echo "$page" | grep -q '"isLiveNow":true'; then s=LIVE
-  elif echo "$page" | grep -qE '"playabilityStatus":\{"status":"(ERROR|UNPLAYABLE)'; then s=GONE
+curl -s -m 10 $RAW/app/src/main/assets/youtube.json | jq -r '.[] | "\(.name)|\(.url // "")|\(.channelId // "")"' | while IFS='|' read -r name url cid; do
+  [ -z "$url" ] && [ -n "$cid" ] && url="https://www.youtube.com/channel/$cid/live"
+  [ -z "$url" ] && { echo "no-link  $name"; continue; }
+  page=$(curl -sL -m 12 -A "$UA" -H "Accept-Language: en" -b "CONSENT=YES+1; SOCS=CAI" "$url")
+  if echo "$page" | grep -qE '"isLiveNow":true|"isLive":true|hlsManifestUrl'; then s=LIVE
+  elif echo "$page" | grep -qE '"status":"(ERROR|UNPLAYABLE|LOGIN_REQUIRED)"'; then s=GONE
+  elif [ ${#page} -lt 20000 ]; then s=unknown
   else s=not-live; fi
   echo "$s  $name"
 done
-
 echo
 echo "== 7. Jatrapala (summary; tools/jatra_check.sh gives every channel)"
 code=$(curl -s -m 20 -A "$UA" -o $T/j.html -w "%{http_code}" http://jatrapala.com/live-tv.html)
