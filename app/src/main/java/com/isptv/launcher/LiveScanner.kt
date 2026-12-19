@@ -40,7 +40,13 @@ object LiveScanner {
     private val platform get() = Config.regex("paidWords", "bioscope|toffee|binge|chorki|hoichoi|aynaott|ayna\\.tv|tapmad|rtvplus|iscreen|deeptoplay|sonyliv|hotstar|jiocinema|zee5|tsports\\.com|gpcdn\\.net|jiotv|tataplay|tatasky|tata sky|akash ?go")
     // A link that carries someone's IPTV account (user name and password in the path) or a box's MAC address.
     private val accountLink get() = Config.regex("accountLink", "/(live|movie|series)/[^/]+/[^/]+/\\d+(\\.\\w+)?$|([0-9a-f]{2}[:-]){5}[0-9a-f]{2}")
-    private val webPorts = listOf(80, 8080, 8000)
+    // Ports where ISP TV servers are found. Set on GitHub (config.json "scan.ports" / "scan.publicPorts",
+    // comma separated), so new ones can be added without a new app. Only the local network and the
+    // ISP's own blocks are knocked on, never the whole internet.
+    private fun ports(path: String, fallback: String) =
+        Config.text(path, fallback).split(',').mapNotNull { it.trim().toIntOrNull()?.takeIf { p -> p in 1..65535 } }.distinct()
+    private val webPorts get() = ports("scan.ports", "80,8080,8000,8001,8081,8090,8096,8888,9000,9090")
+    private val publicPorts get() = ports("scan.publicPorts", "80,8080,8000,8096")
 
     fun isPlatform(text: String) = platform.containsMatchIn(text)
 
@@ -246,7 +252,8 @@ object LiveScanner {
         lookups.shutdownNow()
         val targets = LinkedHashSet<String>()
         targets.addAll(hosts)
-        for (block in blocks.take(8)) for (last in 1..254) targets.add("$block.$last")
+        val maxBlocks = Config.number("scan.localBlocks", 12)
+        for (block in blocks.take(maxBlocks)) for (last in 1..254) targets.add("$block.$last")
         // The provider's public address blocks (from its network number): many ISPs keep the TV server
         // there. Those addresses are mostly customers' routers, so only pages that look like live TV count.
         val publicBlocks = if (wide) provider?.let { ispBlocks(it) } ?: emptyList() else emptyList()
@@ -256,8 +263,9 @@ object LiveScanner {
         // A quick knock on each web port; only the ones that open are asked for a page later.
         val open = java.util.concurrent.ConcurrentLinkedQueue<String>()
         // Enough for a quick search, without taking the whole connection from what is playing.
-        val pool = Executors.newFixedThreadPool(48) { runnable -> Thread(runnable).apply { isDaemon = true } }
-        for (host in targets) for (port in webPorts) pool.execute {
+        val pool = Executors.newFixedThreadPool(64) { runnable -> Thread(runnable).apply { isDaemon = true } }
+        val localPorts = webPorts
+        for (host in targets) for (port in localPorts) pool.execute {
             if (cancelled()) return@execute
             try {
                 Socket().use { socket ->
@@ -267,7 +275,8 @@ object LiveScanner {
             } catch (e: Exception) {
             }
         }
-        for (host in publicTargets) for (port in listOf(80, 8080)) pool.execute {
+        val ispPorts = publicPorts
+        for (host in publicTargets) for (port in ispPorts) pool.execute {
             if (cancelled()) return@execute
             val address = if (port == 80) "http://$host/" else "http://$host:$port/"
             try {
@@ -279,10 +288,11 @@ object LiveScanner {
             }
         }
         pool.shutdown()
-        try { if (!pool.awaitTermination(80, TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
+        try { if (!pool.awaitTermination(Config.number("scan.knockSeconds", 100).toLong(), TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
         localInfo.clear()
         localOpen = open.sortedWith(compareBy({ hostOf(it).split('.').map { p -> p.toIntOrNull() ?: 0 }.fold(0L) { a, n -> a * 256 + n } }, { it }))
-        localSummary = "লোকাল খোঁজ: ব্লক ${blocks.take(8).joinToString(", ") { "$it.x" }.ifEmpty { "পাওয়া যায়নি" }}" +
+        localSummary = (if (wide) "বড় স্ক্যান" else "সাধারণ স্ক্যান") + " • পোর্ট ${localPorts.joinToString(",")}" +
+            " • লোকাল খোঁজ: ব্লক ${blocks.take(maxBlocks).joinToString(", ") { "$it.x" }.ifEmpty { "পাওয়া যায়নি" }}" +
             (if (hops.isNotEmpty()) " • বাইরে যাওয়ার পথ: ${hops.joinToString(" → ")}" else "") +
             (if (provider != null) " • ISP নেটওয়ার্ক AS${provider.asn}" + (if (provider.domain.isNotEmpty()) " (${provider.domain})" else "") else "") +
             (if (publicBlocks.isNotEmpty()) ", ISP-র ব্লক ${publicBlocks.joinToString(", ") { "$it.x" }}" else "") +
@@ -330,7 +340,7 @@ object LiveScanner {
             }
         } catch (e: Exception) {
         }
-        return out.take(8)
+        return out.take(Config.number("scan.ispBlocks", 16))
     }
 
     /** The routers on the way out, found like traceroute: ping with a growing hop limit. No root needed. */
@@ -466,7 +476,7 @@ object LiveScanner {
         pool.shutdown()
         var timedOut = false
         try {
-            if (!pool.awaitTermination(SCAN_SECONDS, TimeUnit.SECONDS)) { timedOut = true; pool.shutdownNow() }
+            if (!pool.awaitTermination(Config.number("scan.seconds", 60).toLong(), TimeUnit.SECONDS)) { timedOut = true; pool.shutdownNow() }
         } catch (e: InterruptedException) {
             timedOut = true
             pool.shutdownNow()
