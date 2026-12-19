@@ -1528,7 +1528,15 @@ class LiveServerActivity : Activity() {
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 // If the first video decoder cannot start (common on TV boxes), the next one is tried.
                 .setEnableDecoderFallback(true)
-            val player = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
+            // Only picture versions this device can really decode are chosen. Before, the player could pick a
+            // version the TV box cannot decode (sound but no picture) even when a lighter, playable one existed.
+            val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(this).apply {
+                setParameters(buildUponParameters()
+                    .setExceedRendererCapabilitiesIfNecessary(false)
+                    .setExceedVideoConstraintsIfNecessary(true))
+            }
+            val player = ExoPlayer.Builder(this, renderers).setTrackSelector(selector)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
             surface?.let { player.setVideoSurfaceView(it) }
             player.addListener(object : Player.Listener {
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
