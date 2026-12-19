@@ -134,20 +134,30 @@ object Updater {
                 }
                 if (connection.responseCode == 200) {
                     file.parentFile?.mkdirs()
+                    val expected = connection.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
                     connection.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
-                    file.length() > 100_000
+                    // A download cut off half way gave "package appears to be invalid" on a TV box (2.43.1):
+                    // the file must have its full size and open as an APK before the installer gets it.
+                    file.length() > 100_000 && (expected < 0 || file.length() == expected) && opensAsApk(file)
                 } else false
             } catch (e: Exception) {
                 false
             }
             main.post {
                 if (!done) {
-                    Toast.makeText(activity, "নামানো যায়নি। পরে আবার চেষ্টা করুন।", Toast.LENGTH_LONG).show()
+                    file.delete()
+                    Toast.makeText(activity, "পুরো ফাইল নামেনি (লাইন কেটে গিয়েছিল)। আবার চেষ্টা করুন।", Toast.LENGTH_LONG).show()
                 } else {
                     install(activity, file)
                 }
             }
         }
+    }
+
+    private fun opensAsApk(file: File): Boolean = try {
+        java.util.zip.ZipFile(file).use { it.getEntry("AndroidManifest.xml") != null && it.getEntry("classes.dex") != null }
+    } catch (e: Exception) {
+        false
     }
 
     private fun open(url: URL): HttpURLConnection = (url.openConnection() as HttpURLConnection).apply {

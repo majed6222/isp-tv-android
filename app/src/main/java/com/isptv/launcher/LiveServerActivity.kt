@@ -74,6 +74,9 @@ class LiveServerActivity : Activity() {
     private var pictureCheck = 0
     private var hasVideoTrack = false
     private var videoCodecs = ""
+    private var videoDecoder = ""
+    private var softwareDecoders = false
+    private var softTriedFor = ""
     private var linkPanel: LinearLayout? = null
     // The sections of the list that are open (null: not decided yet), and the section titles in list order.
     private var openGroups: HashSet<String>? = null
@@ -1499,11 +1502,28 @@ class LiveServerActivity : Activity() {
     private fun noPicture(codecs: String, check: Int) {
         if (check != pictureCheck || isFinishing || isDestroyed) return
         pictureCheck++
-        android.util.Log.w("ISPTV-LIFE", "no picture: $codecs")
-        currentLink()?.let { it.fails++; it.lastFail = System.currentTimeMillis(); linksChanged = true }
+        val p = exo
+        val f = p?.videoFormat
+        val detail = (if (!hasVideoTrack) "ভিডিও ট্র্যাক পাওয়া যায়নি" else codecs.ifEmpty { "?" }) +
+            (if (f != null && f.width > 0) " ${f.width}×${f.height}" else "") +
+            (if (videoDecoder.isNotEmpty()) " • ডিকোডার $videoDecoder" else "") +
+            (if (softwareDecoders) " (সফটওয়্যার)" else "")
+        android.util.Log.w("ISPTV-LIFE", "no picture: $detail")
+        lastPictureProblem = detail
         val name = channels.getOrNull(index)?.name.orEmpty()
-        val kind = if (codecs.contains("hvc") || codecs.contains("hev") || codecs.contains("hevc", true)) "HEVC/H.265" else codecs.ifEmpty { "এই ভিডিও" }
         val url = currentUrl()
+        // First: the same link once more with the device's software decoders (a hardware decoder may claim it
+        // can play this video and then draw nothing).
+        if (url != null && hasVideoTrack && !softwareDecoders && softTriedFor != url) {
+            softTriedFor = url
+            notice("$name: ছবি আসছে না ($detail) — অন্য ডিকোডারে চেষ্টা হচ্ছে…", 4000)
+            restartPlayer(true)
+            playStream(url)
+            return
+        }
+        if (softwareDecoders) restartPlayer(false)
+        currentLink()?.let { it.fails++; it.lastFail = System.currentTimeMillis(); linksChanged = true }
+        val kind = if (codecs.contains("hvc") || codecs.contains("hev") || codecs.contains("hevc", true)) "HEVC/H.265 • $detail" else detail
         if (canAutoSwitch()) {
             notice("$name: লিংক ${linkAt + 1}-এর ছবি ($kind) এই ডিভাইসে চলছে না, অন্য লিংক চেষ্টা হচ্ছে…", 4000)
             nextLink(true)
@@ -1516,8 +1536,29 @@ class LiveServerActivity : Activity() {
         }
     }
 
+    /** What the player is doing with the picture right now, for the info card: format, size, decoder, frames. */
+    private fun videoLine(): String {
+        val p = exo ?: return ""
+        if (!nativeOn) return ""
+        val f = p.videoFormat
+        val frames = p.videoDecoderCounters?.renderedOutputBufferCount ?: 0
+        val codec = f?.codecs ?: f?.sampleMimeType ?: videoCodecs.ifEmpty { if (hasVideoTrack) "?" else "ভিডিও ট্র্যাক নেই" }
+        return "\nভিডিও: $codec" + (if (f != null && f.width > 0) " ${f.width}×${f.height}" else "") +
+            (if (videoDecoder.isNotEmpty()) " • ডিকোডার $videoDecoder" + (if (softwareDecoders) " (সফটওয়্যার)" else "") else "") +
+            " • ফ্রেম $frames" + (if (lastPictureProblem.isNotEmpty()) "\nশেষ সমস্যা: $lastPictureProblem" else "")
+    }
+
+    /** The last "no picture" details, shown in the channel's info card (INFO / OK). */
+    private var lastPictureProblem = ""
+
+    private fun restartPlayer(softwareFirst: Boolean) {
+        try { exo?.release() } catch (e: Exception) { }
+        exo = null
+        startNativePlayer(softwareFirst)
+    }
+
     // The phone's or TV's own player (ExoPlayer) plays first. If it cannot play a channel, the video page tries it.
-    private fun startNativePlayer() {
+    private fun startNativePlayer(softwareFirst: Boolean = false) {
         try {
             val http = DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
@@ -1528,6 +1569,13 @@ class LiveServerActivity : Activity() {
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 // If the first video decoder cannot start (common on TV boxes), the next one is tried.
                 .setEnableDecoderFallback(true)
+            // Second try after "no picture": the device's software decoders before its hardware ones. Some TV
+            // boxes' hardware decoders say they can play a stream but show nothing.
+            if (softwareFirst) renderers.setMediaCodecSelector { mime, secure, tunneling ->
+                androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(mime, secure, tunneling)
+                    .sortedBy { it.hardwareAccelerated }
+            }
+            softwareDecoders = softwareFirst
             // Only picture versions this device can really decode are chosen. Before, the player could pick a
             // version the TV box cannot decode (sound but no picture) even when a lighter, playable one existed.
             val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(this).apply {
@@ -1538,6 +1586,12 @@ class LiveServerActivity : Activity() {
             val player = ExoPlayer.Builder(this, renderers).setTrackSelector(selector)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
             surface?.let { player.setVideoSurfaceView(it) }
+            player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                override fun onVideoDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                    videoDecoder = decoderName
+                    android.util.Log.i("ISPTV-LIFE", "video decoder: $decoderName")
+                }
+            })
             player.addListener(object : Player.Listener {
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                     // The picture size is known once the channel starts: the bar shows it once.
@@ -1560,7 +1614,9 @@ class LiveServerActivity : Activity() {
                         val check = pictureCheck
                         handler.postDelayed({
                             val p = exo ?: return@postDelayed
-                            if (check == pictureCheck && !isFinishing && !isDestroyed && p.isPlaying && hasVideoTrack && p.videoSize.height == 0)
+                            // No frame drawn at all (counted by the decoder), with or without a known video track.
+                            val frames = p.videoDecoderCounters?.renderedOutputBufferCount ?: 0
+                            if (check == pictureCheck && !isFinishing && !isDestroyed && p.isPlaying && frames == 0)
                                 noPicture(videoCodecs, check)
                         }, 8000)
                     }
@@ -1763,6 +1819,7 @@ class LiveServerActivity : Activity() {
         pictureCheck++
         hasVideoTrack = false
         videoCodecs = ""
+        videoDecoder = ""
         pageShown = false
         selectedAt = SystemClock.uptimeMillis()
         playedOnce = false
@@ -1872,9 +1929,9 @@ class LiveServerActivity : Activity() {
         if (fullInfo.isEmpty()) return
         shortInfoShown = false
         infoOpen = true
-        message.maxLines = 14
+        message.maxLines = 16
         message.textSize = 15f
-        message.text = fullInfo
+        message.text = fullInfo + videoLine()
         message.visibility = View.VISIBLE
         noticeUntil = SystemClock.uptimeMillis() + 8000
     }
