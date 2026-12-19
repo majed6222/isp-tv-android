@@ -2049,7 +2049,10 @@ class MainActivity : Activity() {
                 LiveScanner.parseCandidates(assets.open("bdix_live.txt").bufferedReader().use { it.readText() })
             }
             homeHandler.post { if (run == scanRun) showFound(cached, "লোকাল নেটওয়ার্ক খোঁজা হচ্ছে…", true) }
-            val local = LiveScanner.localCandidates(this, listed, wide = force) { run != scanRun || isFinishing || isDestroyed || !onScreen }
+            // A network seen for the first time gets the big scan (the ISP's own blocks) by itself;
+            // before, it ran only when "আবার স্ক্যান" was pressed, so a new ISP's server was often missed.
+            val firstTime = prefs.getLong("scan_time_" + Integer.toHexString(key.hashCode()), 0) == 0L
+            val local = LiveScanner.localCandidates(this, listed, wide = force || firstTime) { run != scanRun || isFinishing || isDestroyed || !onScreen }
             // Candidates a partial scan never reached go first this time.
             val leftKey = "scan_left_" + Integer.toHexString(key.hashCode())
             val leftBefore = prefs.getString(leftKey, "").orEmpty().split("\n").filter { it.isNotBlank() }.toHashSet()
