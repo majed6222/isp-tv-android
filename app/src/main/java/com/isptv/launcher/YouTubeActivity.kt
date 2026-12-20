@@ -35,7 +35,30 @@ import kotlin.concurrent.thread
  */
 class YouTubeActivity : Activity() {
 
-    private class Channel(val group: String, val name: String, val videoId: String)
+    private class Channel(val group: String, val name: String, val videoId: String,
+                          val country: String = "", val lang: String = "", val verified: String = "")
+
+    private val langNames = mapOf("bn" to "বাংলা", "hi" to "হিন্দি", "en" to "ইংরেজি", "ur" to "উর্দু", "ar" to "আরবি", "ta" to "তামিল", "te" to "তেলুগু")
+
+    /** Country, language and how fresh the last live check is: "BD • বাংলা • যাচাই আজ". */
+    private fun detail(c: Channel): String {
+        val parts = ArrayList<String>()
+        if (c.country.isNotEmpty()) parts.add(c.country)
+        if (c.lang.isNotEmpty()) parts.add(langNames[c.lang] ?: c.lang)
+        if (c.verified.isNotEmpty()) {
+            val days = try {
+                val f = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                ((System.currentTimeMillis() - f.parse(c.verified)!!.time) / 86_400_000L).toInt()
+            } catch (e: Exception) { -1 }
+            parts.add(when {
+                days < 0 -> "যাচাই ${c.verified}"
+                days == 0 -> "যাচাই আজ"
+                days == 1 -> "যাচাই গতকাল"
+                else -> "যাচাই $days দিন আগে (পুরনো)"
+            })
+        }
+        return parts.joinToString(" • ")
+    }
 
     private val listAddress =
         "https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/youtube.json"
@@ -167,7 +190,7 @@ class YouTubeActivity : Activity() {
     }
 
     private fun fillList() {
-        val rows = channels.map { "${it.name}\n${it.group}" }
+        val rows = channels.map { c -> "${c.name}\n${c.group}" + detail(c).let { if (it.isEmpty()) "" else "\n$it" } }
         list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, rows) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent) as TextView
@@ -249,7 +272,8 @@ class YouTubeActivity : Activity() {
         (0 until array.length()).mapNotNull { i ->
             val item = array.getJSONObject(i)
             val id = pattern.find(item.getString("url"))?.groupValues?.get(1)
-            if (id == null) null else Channel(item.optString("group"), item.getString("name"), id)
+            if (id == null) null else Channel(item.optString("group"), item.getString("name"), id,
+                item.optString("country"), item.optString("lang"), item.optString("verified"))
         }
     } catch (e: Exception) {
         emptyList()

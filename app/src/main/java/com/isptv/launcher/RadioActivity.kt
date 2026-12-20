@@ -62,7 +62,19 @@ import kotlin.math.sqrt
  */
 class RadioActivity : Activity() {
 
-    private class Station(val name: String, val url: String, val logo: String, val tags: String, val homepage: String = "")
+    // urls: the station's own link first, then the same station's links from other lists (alternates).
+    private class Station(val name: String, val url: String, val logo: String, val tags: String, val homepage: String = "",
+                          val urls: MutableList<String> = mutableListOf(url))
+
+    // Which of the current station's links is playing (0 = the first in tryOrder).
+    private var linkTry = 0
+    private var tryOrder = listOf<String>()
+
+    /** The link that last played for this station comes first, then the rest in list order. */
+    private fun orderFor(station: Station): List<String> {
+        val ok = prefs.getString("radio_ok_" + AllChannels.key(station.name), null)
+        return if (ok != null && ok in station.urls) listOf(ok) + station.urls.filter { it != ok } else station.urls.toList()
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("isp_tv", Context.MODE_PRIVATE) }
@@ -158,11 +170,18 @@ class RadioActivity : Activity() {
 
     private fun loadStations(): List<Station> {
         val out = ArrayList<Station>()
-        val seen = HashSet<String>()
+        val seen = HashMap<String, Station>()
         fun add(station: Station) {
             if (!station.url.startsWith("http")) return
             val key = AllChannels.key(station.name)
-            if (key.isEmpty() || !seen.add(key)) return
+            if (key.isEmpty()) return
+            // The same station from another list (or a second address in the same one) becomes an alternate link.
+            val known = seen[key]
+            if (known != null) {
+                if (station.url !in known.urls && known.urls.size < 6) known.urls.add(station.url)
+                return
+            }
+            seen[key] = station
             out.add(station)
         }
         for (source in AllChannels.sources(this).filter { it.radio }) {
@@ -188,9 +207,9 @@ class RadioActivity : Activity() {
             val key = AllChannels.key(station.name)
             val logo = real[key] ?: real.entries.firstOrNull { (k, _) -> k.length >= 5 && (key.startsWith(k) || k.startsWith(key)) }?.value
             when {
-                logo != null -> Station(station.name, station.url, logo, station.tags, station.homepage)
+                logo != null -> Station(station.name, station.url, logo, station.tags, station.homepage, station.urls)
                 // A made-up picture of letters is not a logo: the app's own letter tile is shown instead.
-                station.logo.contains("ui-avatars") -> Station(station.name, station.url, "", station.tags, station.homepage)
+                station.logo.contains("ui-avatars") -> Station(station.name, station.url, "", station.tags, station.homepage, station.urls)
                 else -> station
             }
         }
@@ -737,12 +756,49 @@ class RadioActivity : Activity() {
         override fun onPlaybackStateChanged(state: Int) {
             stateView.text = when (state) {
                 Player.STATE_BUFFERING -> "লোড হচ্ছে…"
-                Player.STATE_READY -> "চলছে  •  ▲▼ স্টেশন বদলান  •  লোগোতে চাপুন: স্টেশনের তথ্য"
+                Player.STATE_READY -> "চলছে" + (if (tryOrder.size > 1) "  •  লিংক ${linkTry + 1}/${tryOrder.size}" else "") +
+                    "  •  ▲▼ স্টেশন বদলান  •  লোগোতে চাপুন: স্টেশনের তথ্য"
                 else -> stateView.text
+            }
+            // The link that plays is remembered and tried first next time.
+            if (state == Player.STATE_READY) stations.getOrNull(index)?.let { st ->
+                tryOrder.getOrNull(linkTry)?.let { prefs.edit().putString("radio_ok_" + AllChannels.key(st.name), it).apply() }
             }
         }
 
-        override fun onPlayerError(error: PlaybackException) {
+        override fun onPlayerError(error: PlaybackException) = linkFailed()
+    }
+
+    // A link that stays "loading" for 15 seconds counts as not working, like an error.
+    private var loadingCheck = 0
+
+    private fun watchLoading() {
+        val check = ++loadingCheck
+        val atIndex = index
+        val atTry = linkTry
+        handler.postDelayed({
+            if (check == loadingCheck && !isFinishing && !isDestroyed && index == atIndex && linkTry == atTry &&
+                RadioPlayback.player?.playbackState == Player.STATE_BUFFERING && RadioPlayback.player?.playWhenReady == true) linkFailed()
+        }, 15_000)
+    }
+
+    private fun linkFailed() {
+        run {
+            val station = stations.getOrNull(index)
+            // Another link of the same station first; only when all fail, the next station.
+            if (station != null && linkTry + 1 < tryOrder.size) {
+                linkTry++
+                stateView.text = "এই লিংক চলছে না, বিকল্প লিংক ${linkTry + 1}/${tryOrder.size} চেষ্টা হচ্ছে…"
+                val url = tryOrder[linkTry]
+                val expected = index
+                handler.postDelayed({
+                    if (!isFinishing && !isDestroyed && index == expected) {
+                        RadioPlayback.play(this@RadioActivity, station.name, url, station.logo)
+                        watchLoading()
+                    }
+                }, 1200)
+                return
+            }
             stateView.text = "এই স্টেশন এখন চলছে না, পরেরটা চালানো হচ্ছে…"
             handler.postDelayed({ if (!isFinishing && !isDestroyed) step(1) }, 2500)
         }
@@ -774,7 +830,10 @@ class RadioActivity : Activity() {
         list.setSelection(maxOf(0, position - 3))
         // After the radio was closed from Home or the notification, a new player is made.
         if (RadioPlayback.player == null) startPlayer()
-        RadioPlayback.play(this, station.name, station.url, station.logo)
+        tryOrder = orderFor(station)
+        linkTry = 0
+        RadioPlayback.play(this, station.name, tryOrder.first(), station.logo)
+        watchLoading()
     }
 
     private fun step(direction: Int) {

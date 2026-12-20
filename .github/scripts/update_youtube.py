@@ -96,8 +96,41 @@ def find_channels(entries, call):
     return log
 
 
+def today():
+    return time.strftime('%Y-%m-%d', time.gmtime())
+
+
+def mark_live(entry):
+    """The day the link was last seen live and playable here (the app shows how fresh the check is)."""
+    entry['verified'] = today()
+    entry.pop('offSince', None)
+
+
+def fill_country(entries, call, log):
+    """Country and language of each channel, from its own YouTube settings (1 quota unit per 50 channels).
+
+    Looked up once: an entry that already has the "country" key keeps it, so it can also be set by hand.
+    """
+    wanted = [e for e in entries if 'country' not in e and str(e.get('channelId', '')).startswith('UC')]
+    for start in range(0, len(wanted), 50):
+        part = wanted[start:start + 50]
+        try:
+            data = call('channels', part='snippet', id=','.join(e['channelId'] for e in part))
+        except urllib.error.HTTPError as error:
+            log.append(f"country lookup stopped: HTTP {error.code}")
+            return
+        found = {item['id']: item.get('snippet', {}) for item in data.get('items', [])}
+        for entry in part:
+            snippet = found.get(entry['channelId'])
+            if snippet is None:
+                continue
+            entry['country'] = snippet.get('country', '')
+            entry['lang'] = (snippet.get('defaultLanguage') or '').split('-')[0]
+
+
 def set_link(entry, chosen, log, how):
     entry['url'] = 'https://www.youtube.com/live/' + chosen['id']
+    mark_live(entry)
     snippet = chosen['snippet']
     log.append(f"{entry['name']}: new link {entry['url']} ({how}) | channel: {snippet.get('channelTitle', '?')}"
                f" | title: {snippet.get('title', '?')}")
@@ -161,6 +194,7 @@ def recent_live(call, entry, log):
 def update(entries, call, turn):
     """Changes entries in place. Returns messages for the log."""
     log = find_channels(entries, call)
+    fill_country(entries, call, log)
     ids = {}
     for number, entry in enumerate(entries):
         match = VIDEO_ID.search(entry.get('url', ''))
@@ -180,11 +214,13 @@ def update(entries, call, turn):
             # The link in the file decides which channel is followed.
             entry['channelId'] = item['snippet']['channelId']
         if item and playable_live(item):
+            mark_live(entry)
             continue
         log.append(f"{entry['name']}: {problem(item)}")
         if entry.get('channelId'):
             # The app hides an entry without a link, until a new live stream is found.
             entry['url'] = ''
+            entry.setdefault('offSince', today())
             ended.append(number)
         else:
             log.append(f"{entry['name']}: video not found and its channel is unknown. Paste a current link once.")
@@ -236,7 +272,8 @@ def update(entries, call, turn):
         candidates = [item for item in video_details(call, found).values()
                       if playable_live(item) and item['snippet']['channelId'] == entry['channelId']] if found else []
         if not candidates:
-            log.append(f"{entry['name']}: no live stream now, hidden in the app")
+            off = entry.get('offSince', '')
+            log.append(f"{entry['name']}: no live stream now, hidden in the app" + (f" (off air since {off})" if off else ''))
             continue
         set_link(entry, best(candidates, entry.get('match', '')), log, 'from search')
     return log
