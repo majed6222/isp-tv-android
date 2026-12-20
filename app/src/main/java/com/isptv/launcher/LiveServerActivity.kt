@@ -1533,6 +1533,8 @@ class LiveServerActivity : Activity() {
         rebuffered = false
         // A new channel start may take its stream from its page again (once per start, so no loop).
         takenFrom.clear()
+        // The info card's "শেষ সমস্যা" belongs to the channel it happened on.
+        lastPictureProblem = ""
         selectedAt = SystemClock.uptimeMillis()
         prefs.edit().putString(lastKey(), channel.name).apply()
         startChannel()
@@ -1588,7 +1590,7 @@ class LiveServerActivity : Activity() {
         if (!nativeOn) return if (pageShown) "\nভিডিও: ওয়েবসাইটের পেজ-প্লেয়ারে চলছে (অ্যাপের প্লেয়ারে নয়)" else ""
         val p = exo ?: return ""
         val f = p.videoFormat
-        val frames = p.videoDecoderCounters?.renderedOutputBufferCount ?: 0
+        val frames = p.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount } ?: 0
         val codec = f?.codecs ?: f?.sampleMimeType ?: videoCodecs.ifEmpty { if (hasVideoTrack) "?" else "ভিডিও ট্র্যাক নেই" }
         return "\nভিডিও: $codec" + (if (f != null && f.width > 0) " ${f.width}×${f.height}" else "") +
             (if (videoDecoder.isNotEmpty()) " • ডিকোডার $videoDecoder" + (if (softwareDecoders) " (সফটওয়্যার)" else "") else "") +
@@ -1685,7 +1687,7 @@ class LiveServerActivity : Activity() {
                         handler.postDelayed({
                             val p = exo ?: return@postDelayed
                             // No frame drawn at all (counted by the decoder), with or without a known video track.
-                            val frames = p.videoDecoderCounters?.renderedOutputBufferCount ?: 0
+                            val frames = p.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount } ?: 0
                             if (check == pictureCheck && !isFinishing && !isDestroyed && p.isPlaying && frames == 0)
                                 noPicture(videoCodecs, check)
                         }, 8000)
@@ -2072,7 +2074,7 @@ class LiveServerActivity : Activity() {
         // nothing can keep the player "loading" for ever, so the earlier "8 s after playing" check never ran).
         handler.postDelayed({
             val p = exo ?: return@postDelayed
-            val frames = p.videoDecoderCounters?.renderedOutputBufferCount ?: 0
+            val frames = p.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount } ?: 0
             if (check == pictureCheck && !isFinishing && !isDestroyed && nativeOn && p.playWhenReady && hasVideoTrack && frames == 0)
                 noPicture(videoCodecs, check)
             else if (check == pictureCheck && ffmpegDecoding && frames > 0) rememberFfmpeg(url)
