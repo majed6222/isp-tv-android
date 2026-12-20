@@ -1740,6 +1740,12 @@ class LiveServerActivity : Activity() {
                         if (canAutoSwitch()) nextLink(true)
                         // "সব চ্যানেল": a page player on a TV box is heavy and slow; the viewer moves on instead.
                         else if (allMode) notice("${channels.getOrNull(index)?.name ?: ""}: কোনো লিংক এখন চলছে না  •  ▲▼ দিয়ে অন্য চ্যানেলে যান", 6000)
+                        else if (jatra && deadCode(error) != 0) {
+                            // Jatrapala's own server says the stream is gone (404 …): its web page shows only the
+                            // logo then, so the viewer is told plainly instead of being sent there.
+                            notice("${channels.getOrNull(index)?.name ?: ""}: যাত্রাপালাতেই চ্যানেলটা এখন বন্ধ (সার্ভার ${deadCode(error)})  •  ▲▼ = অন্য চ্যানেল", 8000)
+                            lastPictureProblem = "যাত্রাপালার সার্ভারে বন্ধ (${deadCode(error)})"
+                        }
                         else if (jatra) showPage(url) else playInPage(url)
                     }
                 }
@@ -1749,6 +1755,17 @@ class LiveServerActivity : Activity() {
         } catch (e: Exception) {
             exo = null
         }
+    }
+
+    /** The server's "not there" answer (403, 404, 410) behind a player error, or 0. */
+    private fun deadCode(error: Throwable): Int {
+        var e: Throwable? = error
+        while (e != null) {
+            if (e is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+                return if (e.responseCode in listOf(403, 404, 410)) e.responseCode else 0
+            e = e.cause
+        }
+        return 0
     }
 
     private fun browserAgent(): String = WebSettings.getDefaultUserAgent(this)
