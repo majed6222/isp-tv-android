@@ -149,6 +149,9 @@ class LiveServerActivity : Activity() {
     private var pageShown = false
     private var resolveId = 0
     private var surface: SurfaceView? = null
+    private var shutter: View? = null
+    // The channel page already tried for a link that stayed stuck (once per channel start).
+    private var stuckPageFor = ""
     private var rootView: LinearLayout? = null
     private var rightView: LinearLayout? = null
     private var inPip = false
@@ -184,6 +187,16 @@ class LiveServerActivity : Activity() {
                     stallSince = 0L
                     notice("চ্যানেল আটকে ছিল, রিফ্রেশ হচ্ছে…", 3000)
                     playUrl(url)
+                } else if (stallSince != 0L && now - stallSince > 20_000 && url != null && autoRefreshedFor == url && stuckPageFor != url) {
+                    // Still stuck after the refresh: Jatrapala's own channel page is tried; elsewhere the viewer is told.
+                    stuckPageFor = url
+                    stallSince = 0L
+                    currentLink()?.let { it.fails++; it.lastFail = System.currentTimeMillis(); linksChanged = true }
+                    val name = channels.getOrNull(index)?.name.orEmpty()
+                    if (jatra) {
+                        notice("$name: অ্যাপের প্লেয়ারে লোড হচ্ছে না, চ্যানেলের নিজের পেজে চালানো হচ্ছে…", 5000)
+                        showPage(url)
+                    } else notice("$name: এই চ্যানেল এখন চলছে না। ▲▼ = অন্য চ্যানেল", 8000)
                 }
                 return
             }
@@ -427,6 +440,11 @@ class LiveServerActivity : Activity() {
         val frame = FrameLayout(this)
         val sv = SurfaceView(this)
         frame.addView(sv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // Black until the new channel's first picture: the last channel's frame must not stay on screen
+        // (it looked as if the new channel was "stuck" on the old one).
+        val shut = View(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
+        frame.addView(shut, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        shutter = shut
         frame.addView(player, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val dim = View(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -1675,6 +1693,10 @@ class LiveServerActivity : Activity() {
                     }
                 }
 
+                override fun onRenderedFirstFrame() {
+                    shutter?.visibility = View.GONE
+                }
+
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     attachBoost(audioSessionId)
                 }
@@ -2094,6 +2116,7 @@ class LiveServerActivity : Activity() {
         nativeOn = true
         web?.visibility = View.GONE
         surface?.visibility = View.VISIBLE
+        shutter?.visibility = View.VISIBLE
         // A DASH address is named as such, in case its ending does not show it.
         val item = MediaItem.Builder().setUri(Uri.parse(url))
         if (LiveScanner.isDash(url)) item.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
@@ -2107,6 +2130,7 @@ class LiveServerActivity : Activity() {
         pageShown = false
         exo?.stop()
         surface?.visibility = View.GONE
+        shutter?.visibility = View.GONE
         web?.visibility = View.VISIBLE
         selectedAt = SystemClock.uptimeMillis()
         if (webLoaded) {
@@ -2137,6 +2161,7 @@ class LiveServerActivity : Activity() {
 
     private fun announce() {
         autoRefreshedFor = ""
+        stuckPageFor = ""
         fillLinkPanel()
         val channel = channels[index]
         val quality = "   •   LIVE • HLS" + if (shownHeight > 0) " • ${shownHeight}p" else ""
