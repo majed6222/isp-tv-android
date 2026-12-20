@@ -16,7 +16,7 @@ tr '\n' ' ' < $T/list.html | grep -oE 'href=["'"'"'][^"'"'"']*/live-tv/[^"'"'"'/
   | sed -E 's/^href=.//; s/.$//' | awk '!seen[$0]++' \
   | grep -viE '/live-tv/(bangla|entertainment|general|indian-bangla|indian|movies|sports|news|kids|all)\.html$' > $T/pages.txt
 echo "channels: $(wc -l < $T/pages.txt)"
-echo "no | result | HTTP | video | channel | stream"
+echo "no | result | HTTP | video (codec,profile,level,w,h,field order,fps,pixels) | channel | stream"
 n=0
 while read -r page; do
   n=$((n+1))
@@ -26,7 +26,7 @@ while read -r page; do
   src=$(grep -oE '"source"[[:space:]]*:[[:space:]]*"[^"]+"' $T/p.html | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/; s#\\/#/#g; s#/ +#/#g')
   if [ -z "$src" ]; then echo "$n | NO-LINK | - | - | $slug | -"; continue; fi
   st=$(curl -s -m 10 -A "$UA" -e "http://jatrapala.com/" -o $T/m.txt -w "%{http_code}" "$src")
-  video=$(timeout 25 ffprobe -v error -user_agent "$UA" -headers "Referer: http://jatrapala.com/"$'\r\n' -select_streams v:0 -show_entries stream=codec_name,profile,width,height -of csv=p=0 "$src" 2>/dev/null | head -1)
+  video=$(timeout 25 ffprobe -v error -user_agent "$UA" -headers "Referer: http://jatrapala.com/"$'\r\n' -select_streams v:0 -show_entries stream=codec_name,profile,level,width,height,field_order,r_frame_rate,pix_fmt -of csv=p=0 "$src" 2>/dev/null | head -1)
   ok=OK; [ "$st" != "200" ] && ok=FAIL; [ -z "$video" ] && ok="$ok-NOVIDEO"
   echo "$n | $ok | $st | ${video:-none} | $slug | ${src%%\?*}"
 done < $T/pages.txt
