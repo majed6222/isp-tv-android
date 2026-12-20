@@ -708,6 +708,15 @@ object LiveScanner {
             val name = text.ifEmpty { attr(m.groupValues[1] + m.groupValues[3], "title") }.ifEmpty { attr(inner, "alt") }
             if (names[url].isNullOrEmpty()) names[url] = name
         }
+        // Adapter: the list may give its channel pages inside script or data instead of plain links
+        // ("url":"/live-tv/x.html"); any such page address in the text is taken then, named from its slug.
+        if (names.isEmpty()) {
+            for (m in Regex("""["'(]((?:https?://[^"'\s)]+)?/[^"'\s)]*?\.html)["')]""").findAll(html.replace("\\/", "/"))) {
+                val url = absolute(m.groupValues[1], listUrl) ?: continue
+                val path = try { URL(url).path } catch (e: Exception) { continue }
+                if (hostOf(url) == host && pagePath.containsMatchIn(path)) names.putIfAbsent(url, "")
+            }
+        }
         // Category pages ("Bangla", "Sports" …) sit in the same folder; they are recognised later by having
         // no stream, so only names that look like menu words are dropped here.
         val menu = Config.regex("jatra.menuWords", "^(bangla|entertainment|general|indian bangla|indian|movies|sports|news|kids|all)$")
@@ -721,10 +730,29 @@ object LiveScanner {
     /** The stream address that a channel page gives to its player (the page issues it to every visitor). */
     fun jatraSource(pageUrl: String, agent: String): String? {
         val page = fetch(pageUrl, 4000, 8000, 3_000_000, agent)?.takeIf { it.status == 200 } ?: return null
-        val raw = Config.regex("jatra.sourcePattern", """"source"\s*:\s*"([^"]+)"""").find(page.text)?.groupValues?.get(1) ?: return null
-        // Jatrapala's own lists sometimes have a stray space ("…:8083/ SonyPIXHD/…"); it is removed.
-        val url = raw.replace("\\/", "/").trim().replace(Regex("/\\s+"), "/").replace(" ", "%20")
-        return if ((url.startsWith("http://") || url.startsWith("https://")) && (url.contains(".m3u8") || url.contains(".mpd"))) url else null
+        return jatraSourceIn(page.text, pageUrl)
+    }
+
+    /**
+     * Adapter for the ways a channel page may hand its stream to the player: the configured pattern first
+     * ("source": "…"), then file: "…", src="…m3u8", and at last any .m3u8/.mpd address written in the page.
+     * The first one that is a real stream address is used.
+     */
+    fun jatraSourceIn(text: String, pageUrl: String): String? {
+        val clean = text.replace("\\/", "/")
+        val patterns = listOf(
+            Config.regex("jatra.sourcePattern", """"source"\s*:\s*"([^"]+)""""),
+            Regex("""\b(?:file|src|source|hls|stream|url)["']?\s*[:=]\s*["']([^"']+\.(?:m3u8|mpd)[^"']*)["']""", RegexOption.IGNORE_CASE),
+            Regex("""((?:https?:)?//[^\s"'<>()\\]+\.(?:m3u8|mpd)[^\s"'<>()\\]*)""", RegexOption.IGNORE_CASE))
+        for (pattern in patterns) {
+            for (m in pattern.findAll(clean)) {
+                // Jatrapala's own lists sometimes have a stray space ("…:8083/ SonyPIXHD/…"); it is removed.
+                val raw = m.groupValues[1].trim().replace(Regex("/\\s+"), "/").replace(" ", "%20")
+                val url = (if (raw.startsWith("//")) "http:$raw" else absolute(raw, pageUrl)) ?: continue
+                if (url.contains(".m3u8") || url.contains(".mpd")) return url
+            }
+        }
+        return null
     }
 
     private fun absolute(value: String, base: String): String? = try {

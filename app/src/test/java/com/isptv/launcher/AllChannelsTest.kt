@@ -149,4 +149,12 @@ class AllChannelsTest {
         assertEquals(2, merged.size)
         assertEquals(2, merged.first { it.country == "UK" }.links.size)
     }
+
+    @Test fun entryWithoutCountryIsMarkedWhenTheNameHasTwoCountries() {
+        val merged = AllChannels.merge(listOf(src("a") to listOf(ch("Colors UK", "u1"), ch("Colors India", "u2"), ch("Colors", "u3"))))
+        val unchecked = merged.flatMap { m -> m.links.filter { it.countryUnchecked }.map { it.url } }
+        assertEquals(listOf("u3"), unchecked)
+        val single = AllChannels.merge(listOf(src("b") to listOf(ch("Somoy TV", "s1"), ch("Somoy TV BD", "s2"))))
+        assertTrue(single.all { m -> m.links.none { it.countryUnchecked } })
+    }
 }

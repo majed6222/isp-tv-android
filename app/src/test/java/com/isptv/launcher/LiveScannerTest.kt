@@ -75,4 +75,23 @@ class LiveScannerTest {
         assertEquals(listOf("Zee Bangla", "Star Jalsha", "Colors Bangla"), list.map { it.name })
         assertEquals("http://jatrapala.com/live-tv/zee-bangla.html", list[0].url)
     }
+
+    @Test fun jatrapalaListInScriptIsReadToo() {
+        val html = """<script>var ch=[{"url":"\/live-tv\/sony-ten-1.html","logo":"a.png"},{"url":"/live-tv/ptv.html"}];</script>"""
+        val list = LiveScanner.parseJatraList(html, "http://jatrapala.com/live-tv.html")
+        assertEquals(listOf("Sony Ten 1", "Ptv"), list.map { it.name })
+    }
+
+    @Test fun channelPageStreamIsFoundInSeveralForms() {
+        val page = "http://jatrapala.com/live-tv/x.html"
+        assertEquals("http://jatrapala.com:8083/A/index.m3u8?token=1",
+            LiveScanner.jatraSourceIn(""""source": "http:\/\/jatrapala.com:8083\/ A\/index.m3u8?token=1"""", page))
+        assertEquals("http://jatrapala.com:8083/B/index.m3u8",
+            LiveScanner.jatraSourceIn("""player.setup({ file: 'http://jatrapala.com:8083/B/index.m3u8' })""", page))
+        assertEquals("http://jatrapala.com/hls/c.m3u8",
+            LiveScanner.jatraSourceIn("""<video src="/hls/c.m3u8"></video>""", page))
+        assertEquals("http://cdn.example.com/d/index.m3u8",
+            LiveScanner.jatraSourceIn("""var x = "//cdn.example.com/d/index.m3u8";""", page))
+        assertEquals(null, LiveScanner.jatraSourceIn("<p>no stream here</p>", page))
+    }
 }
