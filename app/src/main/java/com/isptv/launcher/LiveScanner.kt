@@ -441,7 +441,10 @@ object LiveScanner {
         val discovered: Int,
         val timedOut: Boolean,
         val cancelled: Boolean,
-        val left: List<Candidate>
+        val left: List<Candidate>,
+        /** Of [left]: never started (no time left) vs started but stopped half way. */
+        val notStarted: Int = left.size,
+        val seconds: Long = 0
     ) {
         val completedFully get() = !timedOut && !cancelled && completed == total
         override fun toString() = "total=$total completed=$completed discovered=$discovered timedOut=$timedOut cancelled=$cancelled"
@@ -464,9 +467,12 @@ object LiveScanner {
         val discovered = AtomicInteger(0)
         // A candidate counts as asked only when its probe ran to the end without being stopped.
         val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val started = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val begin = System.currentTimeMillis()
         for (candidate in candidates) {
             pool.execute {
                 try {
+                    started.add(candidate.url)
                     if (probeOne(candidate, cancelled) { discovered.incrementAndGet(); found(it) }) asked.add(candidate.url)
                 } finally {
                     progress(done.incrementAndGet(), candidates.size)
@@ -482,7 +488,8 @@ object LiveScanner {
             pool.shutdownNow()
         }
         val left = candidates.filter { it.url !in asked }
-        return ScanResult(candidates.size, asked.size, discovered.get(), timedOut, cancelled(), left)
+        return ScanResult(candidates.size, asked.size, discovered.get(), timedOut, cancelled(), left,
+            left.count { it.url !in started }, (System.currentTimeMillis() - begin) / 1000)
     }
 
     /** Returns true when the candidate was really asked (not skipped or stopped half way). */

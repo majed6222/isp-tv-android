@@ -746,7 +746,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.43.9", sp(10f), soft))
+        chip.addView(label("  •  v2.44", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1246,7 +1246,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.43.9")
+            .setTitle("ISP TV 2.44")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1493,7 +1493,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.43.9  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v2.44  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -1954,15 +1954,49 @@ class MainActivity : Activity() {
             .show()
     }
 
+    /**
+     * The scan dashboard (রিভিউয়ের প্রথম অগ্রাধিকার): what the last scan of this network did, in numbers,
+     * plus the last 5 scans for comparison. Live servers' first channel is also tried, so "ভিডিও যাচাই"
+     * says how many found servers really give a stream, not only a page.
+     */
+    private fun saveScanDashboard(key: String, o: LiveScanner.ScanResult, servers: List<LiveScanner.Server>, wide: Boolean) {
+        val live = servers.filter { it.channels > 0 }
+        val verified = live.take(10).count { server ->
+            try {
+                LiveScanner.channelsOf(server.url).firstOrNull()?.let { LiveScanner.alive(it.url) } ?: false
+            } catch (e: Exception) { false }
+        }
+        val time = java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.US).format(java.util.Date())
+        val state = when {
+            o.completedFully -> "পুরো স্ক্যান"
+            o.cancelled -> "আংশিক (Home ছেড়ে যাওয়ায় থেমেছে)"
+            o.timedOut -> "আংশিক (সময় শেষ)"
+            else -> "আংশিক"
+        }
+        val text = "শেষ স্ক্যান: $time • ${o.seconds} সেকেন্ড • " + (if (wide) "বড় স্ক্যান (ISP-র ব্লকসহ)" else "সাধারণ স্ক্যান") +
+            "\nঅবস্থা: $state" +
+            "\nঠিকানা: মোট ${o.total} • দেখা শেষ ${o.completed} • শুরুই হয়নি ${o.notStarted} • মাঝপথে থেমেছে ${o.left.size - o.notStarted}" +
+            "\nপাওয়া গেছে: সার্ভার ${o.discovered} • লাইভ টিভি ${live.size} • মোট চ্যানেল ${live.sumOf { it.channels }}" +
+            "\nভিডিও যাচাই: ${if (live.isEmpty()) "—" else "$verified/${minOf(live.size, 10)} সার্ভারের প্রথম চ্যানেল চলে"}"
+        val histKey = "scan_hist_${key.hashCode()}"
+        val line = "$time • ${if (wide) "বড়" else "সাধারণ"} • ${o.completed}/${o.total} • লাইভ ${live.size} • ${if (o.completedFully) "পুরো" else "আংশিক"}"
+        val history = (listOf(line) + prefs.getString(histKey, "").orEmpty().split("\n").filter { it.isNotBlank() }).take(5)
+        prefs.edit().putString("scan_dash_${key.hashCode()}", text).putString(histKey, history.joinToString("\n")).apply()
+    }
+
     private fun showScanReport() {
         // The last report of this network is kept, so it is there after the app restarts too.
         val key = "scan_report_${LiveScanner.networkKey().hashCode()}"
         val fresh = LiveScanner.localReport()
         if (fresh.isNotEmpty()) prefs.edit().putString(key, fresh).apply()
-        val text = fresh.ifEmpty { prefs.getString(key, null) }
-            ?: "এই নেটওয়ার্কে এখনো লোকাল খোঁজ হয়নি। \"আবার স্ক্যান\" চাপুন, স্ক্যান শেষ হলে আবার খুলুন।"
+        val net = LiveScanner.networkKey().hashCode()
+        val dash = prefs.getString("scan_dash_$net", null)
+        val hist = prefs.getString("scan_hist_$net", null)
+        val detail = fresh.ifEmpty { prefs.getString(key, null) }
+        val text = listOfNotNull(dash, hist?.let { "আগের স্ক্যানগুলো:\n$it" }, detail?.let { "সার্ভারগুলো:\n$it" })
+            .joinToString("\n\n").ifEmpty { "এই নেটওয়ার্কে এখনো স্ক্যান হয়নি। \"আবার স্ক্যান\" চাপুন, স্ক্যান শেষ হলে আবার খুলুন।" }
         AlertDialog.Builder(this)
-            .setTitle("স্ক্যানের বিবরণ: কোন সার্ভার কী কাজের")
+            .setTitle("স্ক্যান ড্যাশবোর্ড")
             .setMessage(text)
             .setPositiveButton("ঠিক আছে", null)
             .show()
@@ -2070,6 +2104,7 @@ class MainActivity : Activity() {
                     homeHandler.post { if (run == scanRun) showFound(snapshot(), "স্ক্যান হচ্ছে…", true) }
                 })
             android.util.Log.i("ISPTV-SCAN", "scan of $key: $outcome")
+            saveScanDashboard(key, outcome, snapshot(), force || firstTime)
             prefs.edit().putString("scan_last_" + Integer.toHexString(key.hashCode()),
                 "${System.currentTimeMillis()}\t${outcome.total}\t${outcome.completed}\t${outcome.discovered}\t${outcome.timedOut}\t${outcome.cancelled}").apply()
             // Only a scan that asked every candidate counts as this network's full scan (its time is saved).
