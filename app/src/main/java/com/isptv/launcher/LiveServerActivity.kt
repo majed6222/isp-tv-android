@@ -77,6 +77,20 @@ class LiveServerActivity : Activity() {
     private var videoDecoder = ""
     private var softwareDecoders = false
     private var softTriedFor = ""
+    private var ffmpegDecoding = false
+    private var ffmpegTriedFor = ""
+
+    /** A stream without its changing token: "/StarSports1HD/index.m3u8" on its host. */
+    private fun streamKey(url: String) = url.substringBefore('?')
+
+    /** Streams that showed no picture with the device's decoders but did with FFmpeg (kept for next time). */
+    private fun needsFfmpeg(url: String) =
+        prefs.getStringSet("ffmpeg_streams", emptySet())!!.contains(streamKey(url))
+
+    private fun rememberFfmpeg(url: String) {
+        val set = HashSet(prefs.getStringSet("ffmpeg_streams", emptySet())!!)
+        if (set.add(streamKey(url))) prefs.edit().putStringSet("ffmpeg_streams", set).apply()
+    }
     private var linkPanel: LinearLayout? = null
     // The sections of the list that are open (null: not decided yet), and the section titles in list order.
     private var openGroups: HashSet<String>? = null
@@ -1543,16 +1557,18 @@ class LiveServerActivity : Activity() {
         lastPictureProblem = detail
         val name = channels.getOrNull(index)?.name.orEmpty()
         val url = currentUrl()
-        // First: the same link once more with the device's software decoders (a hardware decoder may claim it
-        // can play this video and then draw nothing).
-        if (url != null && hasVideoTrack && !softwareDecoders && softTriedFor != url) {
-            softTriedFor = url
-            notice("$name: ছবি আসছে না ($detail) — অন্য ডিকোডারে চেষ্টা হচ্ছে…", 4000)
-            restartPlayer(true)
+        // First: the same link once more with the app's own FFmpeg decoder (it plays interlaced video that
+        // some devices' decoders take and then draw nothing for). It is remembered if it works.
+        if (url != null && hasVideoTrack && !ffmpegDecoding && ffmpegTriedFor != streamKey(url)) {
+            ffmpegTriedFor = streamKey(url)
+            notice("$name: ছবি আসছে না ($detail) — অ্যাপের নিজের ডিকোডারে চেষ্টা হচ্ছে…", 4000)
+            restartPlayer(false, true)
             playStream(url)
             return
         }
-        if (softwareDecoders) restartPlayer(false)
+        // FFmpeg could not either: it is not remembered, and the device's decoders come back.
+        if (url != null && ffmpegDecoding) forgetFfmpeg(url)
+        if (softwareDecoders || ffmpegDecoding) restartPlayer(false)
         currentLink()?.let { it.fails++; it.lastFail = System.currentTimeMillis(); linksChanged = true }
         val kind = if (codecs.contains("hvc") || codecs.contains("hev") || codecs.contains("hevc", true)) "HEVC/H.265 • $detail" else detail
         if (canAutoSwitch()) {
@@ -1576,20 +1592,26 @@ class LiveServerActivity : Activity() {
         val codec = f?.codecs ?: f?.sampleMimeType ?: videoCodecs.ifEmpty { if (hasVideoTrack) "?" else "ভিডিও ট্র্যাক নেই" }
         return "\nভিডিও: $codec" + (if (f != null && f.width > 0) " ${f.width}×${f.height}" else "") +
             (if (videoDecoder.isNotEmpty()) " • ডিকোডার $videoDecoder" + (if (softwareDecoders) " (সফটওয়্যার)" else "") else "") +
+            (if (ffmpegDecoding) " • অ্যাপের FFmpeg" else "") +
             " • ফ্রেম $frames" + (if (lastPictureProblem.isNotEmpty()) "\nশেষ সমস্যা: $lastPictureProblem" else "")
     }
 
     /** The last "no picture" details, shown in the channel's info card (INFO / OK). */
     private var lastPictureProblem = ""
 
-    private fun restartPlayer(softwareFirst: Boolean) {
+    private fun restartPlayer(softwareFirst: Boolean, ffmpegVideo: Boolean = false) {
         try { exo?.release() } catch (e: Exception) { }
         exo = null
-        startNativePlayer(softwareFirst)
+        startNativePlayer(softwareFirst, ffmpegVideo)
+    }
+
+    private fun forgetFfmpeg(url: String) {
+        val set = HashSet(prefs.getStringSet("ffmpeg_streams", emptySet())!!)
+        if (set.remove(streamKey(url))) prefs.edit().putStringSet("ffmpeg_streams", set).apply()
     }
 
     // The phone's or TV's own player (ExoPlayer) plays first. If it cannot play a channel, the video page tries it.
-    private fun startNativePlayer(softwareFirst: Boolean = false) {
+    private fun startNativePlayer(softwareFirst: Boolean = false, ffmpegVideo: Boolean = false) {
         try {
             val http = DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
@@ -1597,7 +1619,22 @@ class LiveServerActivity : Activity() {
             if (jatra) http.setDefaultRequestProperties(mapOf("Referer" to "http://jatrapala.com/"))
             httpFactory = http
             // The device's own decoders first; FFmpeg only for sound formats the device cannot play.
-            val renderers = DefaultRenderersFactory(this)
+            // ffmpegVideo: the picture decoded by FFmpeg in the app instead of the device's decoder. Used for
+            // streams the device's decoders take but draw nothing for (interlaced 1080i/576i sports and
+            // foreign channels on some phones: Star Sports, Sony Ten, Colors HD, Nat Geo … "ফ্রেম 0").
+            val renderers = (if (ffmpegVideo) object : DefaultRenderersFactory(this) {
+                override fun buildVideoRenderers(
+                    context: android.content.Context, extensionRendererMode: Int,
+                    mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                    enableDecoderFallback: Boolean, eventHandler: android.os.Handler,
+                    eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+                    allowedVideoJoiningTimeMs: Long, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
+                ) {
+                    out.add(androidx.media3.decoder.ffmpeg.ExperimentalFfmpegVideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener, 50))
+                    super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+                        eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
+                }
+            } else DefaultRenderersFactory(this))
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 // If the first video decoder cannot start (common on TV boxes), the next one is tried.
                 .setEnableDecoderFallback(true)
@@ -1608,6 +1645,7 @@ class LiveServerActivity : Activity() {
                     .sortedBy { it.hardwareAccelerated }
             }
             softwareDecoders = softwareFirst
+            ffmpegDecoding = ffmpegVideo
             // Only picture versions this device can really decode are chosen. Before, the player could pick a
             // version the TV box cannot decode (sound but no picture) even when a lighter, playable one existed.
             val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(this).apply {
@@ -2003,7 +2041,20 @@ class LiveServerActivity : Activity() {
     }
 
     private fun playStream(url: String) {
+        // A stream that needed FFmpeg before starts with it at once; any other one with the device's decoders.
+        val wantFfmpeg = needsFfmpeg(url)
+        if (exo != null && wantFfmpeg != ffmpegDecoding) restartPlayer(false, wantFfmpeg)
         pictureCheck++
+        val check = pictureCheck
+        // Not one frame drawn 12 seconds after start, whatever the player says (a decoder that draws
+        // nothing can keep the player "loading" for ever, so the earlier "8 s after playing" check never ran).
+        handler.postDelayed({
+            val p = exo ?: return@postDelayed
+            val frames = p.videoDecoderCounters?.renderedOutputBufferCount ?: 0
+            if (check == pictureCheck && !isFinishing && !isDestroyed && nativeOn && p.playWhenReady && hasVideoTrack && frames == 0)
+                noPicture(videoCodecs, check)
+            else if (check == pictureCheck && ffmpegDecoding && frames > 0) rememberFfmpeg(url)
+        }, 12_000)
         hasVideoTrack = false
         videoCodecs = ""
         videoDecoder = ""
