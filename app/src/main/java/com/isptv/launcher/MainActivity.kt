@@ -2225,8 +2225,10 @@ class MainActivity : Activity() {
             openSource(Source.LOCAL)
         }
         if (requestCode == 77 && resultCode == RESULT_FIRST_USER) {
-            // The website's own player is used for the next hour.
-            jatraPageUntil = SystemClock.uptimeMillis() + 3_600_000L
+            // The website's own player is used this time only (2 minutes, so that the same tap does not loop).
+            // It used to stay for an hour: one failed list read kept every channel on the website's player,
+            // which looks poor next to the app's own player.
+            jatraPageUntil = SystemClock.uptimeMillis() + 120_000L
             openSource(Source.JATRAPALA)
         }
     }
