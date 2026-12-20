@@ -917,7 +917,8 @@ class LiveServerActivity : Activity() {
     private fun setRowTexts(row: LinearLayout, n: Int, link: AllChannels.Link, playing: Boolean, best: Boolean, compact: Boolean) {
         val (label, color) = grade(link, best)
         (row.getChildAt(0) as? TextView)?.apply {
-            text = (if (playing) "✓  " else "") + "লিংক ${n + 1}  •  ${link.source}" + (if (link.checked) "  •  $label" else "")
+            text = (if (playing) "✓  " else "") + "লিংক ${n + 1}  •  ${link.source}" + (if (link.checked) "  •  $label" else "") +
+                (if (link.countryUnchecked) "  •  দেশ যাচাই হয়নি" else "")
             setTextColor(if (playing) gold else Color.WHITE)
         }
         (row.getChildAt(1) as? TextView)?.apply {

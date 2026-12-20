@@ -18,6 +18,11 @@ object AllChannels {
      * buffers / fails = times it stalled / failed while being watched (they count down again with time).
      */
     class Link(val url: String, val source: String) {
+        // The country its own list entry names ("" when it names none).
+        @Volatile var country = ""
+        // True when the same channel name exists for more than one country and this entry named none, so it
+        // was put with this country only by its name: shown as "দেশ যাচাই হয়নি" (country not checked).
+        @Volatile var countryUnchecked = false
         @Volatile var ms = Long.MAX_VALUE
         @Volatile var checked = false
         @Volatile var segRatio = Double.NaN
@@ -184,12 +189,12 @@ object AllChannels {
                     val shown = if (bucket == name) channel
                         else LiveScanner.Channel(channel.group, "${channel.name.trim()} ($country)".takeIf { !channel.name.contains(country, true) } ?: channel.name,
                             channel.url, channel.logo, channel.epgId)
-                    byKey[bucket] = Merged(bucket, shown, listOf(Link(channel.url, source.name)), country)
+                    byKey[bucket] = Merged(bucket, shown, listOf(Link(channel.url, source.name).also { it.country = country }), country)
                     if (first == null) firstOfName[name] = bucket
                     if (epg.isNotEmpty()) byEpg.putIfAbsent(epg, bucket)
                 } else {
                     if (epg.isNotEmpty()) byEpg.putIfAbsent(epg, bucket)
-                    old.links = old.links + Link(channel.url, source.name)
+                    old.links = old.links + Link(channel.url, source.name).also { it.country = country }
                     // A logo or programme-guide id found in a later list fills the gap.
                     val c = old.channel
                     if ((c.logo.isEmpty() && channel.logo.isNotEmpty()) || (c.epgId.isEmpty() && channel.epgId.isNotEmpty())) {
@@ -200,6 +205,12 @@ object AllChannels {
                     if (old.country.isEmpty() && country.isNotEmpty()) byKey[bucket] = Merged(old.key, old.channel, old.links, country)
                 }
             }
+        }
+        // A name kept apart for two or more countries: its entries that named no country are marked.
+        val countries = byKey.values.groupBy { it.key.substringBefore('#') }
+        for ((_, group) in countries) {
+            if (group.size < 2) continue
+            for (m in group) for (l in m.links) if (l.country.isEmpty()) l.countryUnchecked = true
         }
         return byKey.values.toList()
     }
