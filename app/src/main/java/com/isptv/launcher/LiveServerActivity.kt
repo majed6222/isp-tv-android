@@ -1920,6 +1920,28 @@ class LiveServerActivity : Activity() {
         })();
     """.trimIndent()
 
+    // A page player shown in this screen fills the screen: the largest video (or video frame) is laid over
+    // the whole page on black, as Home's page player does, instead of the website's small boxed layout.
+    private val fillScript = """
+        (function() {
+          var best = null, area = 0;
+          Array.from(document.querySelectorAll('video,iframe')).forEach(function(el) {
+            var r = el.getBoundingClientRect();
+            if (r.width >= 200 && r.height >= 110 && r.width * r.height > area) { best = el; area = r.width * r.height; }
+          });
+          if (!best) return;
+          var css = { position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', 'max-width': '100vw',
+            'max-height': '100vh', margin: '0', 'object-fit': 'contain', 'z-index': '2147483647', background: '#000', border: '0' };
+          Object.keys(css).forEach(function(k) { best.style.setProperty(k, css[k], 'important'); });
+          for (var el = best.parentElement; el; el = el.parentElement) {
+            el.style.setProperty('transform', 'none', 'important');
+            el.style.setProperty('overflow', 'visible', 'important');
+          }
+          document.documentElement.style.setProperty('background', '#000', 'important');
+          document.body.style.setProperty('overflow', 'hidden', 'important');
+        })();
+    """.trimIndent()
+
     /** While a channel page plays: install the hook, then look for a stream it found (up to 20 s). */
     private fun watchPageForStream(page: String) {
         val w = web ?: return
@@ -1928,7 +1950,7 @@ class LiveServerActivity : Activity() {
             override fun run() {
                 if (!pageShown || pageUrl != page || isFinishing || isDestroyed) return
                 val self = this
-                val js = streamHook + """;(function(){
+                val js = streamHook + fillScript + """;(function(){
                   var out = (window.__isptvStreams || []).slice();
                   function add(u) { if (u && /^https?:/i.test(u) && out.indexOf(u) < 0) out.push(u); }
                   function scan(doc) { try {
