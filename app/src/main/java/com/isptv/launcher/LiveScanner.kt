@@ -262,11 +262,20 @@ object LiveScanner {
         publicTargets.removeAll(targets)
         // A quick knock on each web port; only the ones that open are asked for a page later.
         val open = java.util.concurrent.ConcurrentLinkedQueue<String>()
-        // Enough for a quick search, without taking the whole connection from what is playing.
-        val pool = Executors.newFixedThreadPool(64) { runnable -> Thread(runnable).apply { isDaemon = true } }
+        // Enough for a quick search, without taking the whole connection from what is playing. Both limits are
+        // set on GitHub (config.json): "scan.threads" (16–64, default 64 as before) and "scan.maxKnocks", the
+        // most address-and-port tries in one scan (default 50 000, above today's largest scan of about 47 000).
+        val threads = Config.number("scan.threads", 64).coerceIn(8, 64)
+        val maxKnocks = Config.number("scan.maxKnocks", 50_000)
+        val knocks = java.util.concurrent.atomic.AtomicInteger()
+        val knocksDone = java.util.concurrent.atomic.AtomicInteger()
+        val pool = Executors.newFixedThreadPool(threads) { runnable -> Thread(runnable).apply { isDaemon = true } }
         val localPorts = webPorts
-        for (host in targets) for (port in localPorts) pool.execute {
+        for (host in targets) for (port in localPorts) {
+            if (knocks.incrementAndGet() > maxKnocks) break
+            pool.execute {
             if (cancelled()) return@execute
+            knocksDone.incrementAndGet()
             try {
                 Socket().use { socket ->
                     socket.connect(InetSocketAddress(host, port), 350)
@@ -274,10 +283,14 @@ object LiveScanner {
                 }
             } catch (e: Exception) {
             }
+            }
         }
         val ispPorts = publicPorts
-        for (host in publicTargets) for (port in ispPorts) pool.execute {
+        for (host in publicTargets) for (port in ispPorts) {
+            if (knocks.incrementAndGet() > maxKnocks) break
+            pool.execute {
             if (cancelled()) return@execute
+            knocksDone.incrementAndGet()
             val address = if (port == 80) "http://$host/" else "http://$host:$port/"
             try {
                 Socket().use { socket -> socket.connect(InetSocketAddress(host, port), 300) }
@@ -286,9 +299,14 @@ object LiveScanner {
                     Regex("<title>[^<]*(live ?tv|iptv|tv server|টিভি)", RegexOption.IGNORE_CASE).containsMatchIn(page)) open.add(address)
             } catch (e: Exception) {
             }
+            }
         }
         pool.shutdown()
-        try { if (!pool.awaitTermination(Config.number("scan.knockSeconds", 100).toLong(), TimeUnit.SECONDS)) pool.shutdownNow() } catch (e: InterruptedException) { pool.shutdownNow() }
+        var knockTimeUp = false
+        try {
+            if (!pool.awaitTermination(Config.number("scan.knockSeconds", 100).toLong(), TimeUnit.SECONDS)) { knockTimeUp = true; pool.shutdownNow() }
+        } catch (e: InterruptedException) { knockTimeUp = true; pool.shutdownNow() }
+        val planned = targets.size * localPorts.size + publicTargets.size * ispPorts.size
         localInfo.clear()
         localOpen = open.sortedWith(compareBy({ hostOf(it).split('.').map { p -> p.toIntOrNull() ?: 0 }.fold(0L) { a, n -> a * 256 + n } }, { it }))
         localSummary = (if (wide) "বড় স্ক্যান" else "সাধারণ স্ক্যান") + " • পোর্ট ${localPorts.joinToString(",")}" +
@@ -296,7 +314,9 @@ object LiveScanner {
             (if (hops.isNotEmpty()) " • বাইরে যাওয়ার পথ: ${hops.joinToString(" → ")}" else "") +
             (if (provider != null) " • ISP নেটওয়ার্ক AS${provider.asn}" + (if (provider.domain.isNotEmpty()) " (${provider.domain})" else "") else "") +
             (if (publicBlocks.isNotEmpty()) ", ISP-র ব্লক ${publicBlocks.joinToString(", ") { "$it.x" }}" else "") +
-            " • ${targets.size + publicTargets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা"
+            " • ${targets.size + publicTargets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা" +
+            " • পোর্ট-চেষ্টা ${knocksDone.get()}/$planned (থ্রেড $threads" + (if (planned > maxKnocks) ", সীমা $maxKnocks" else "") + ")" +
+            (if (knockTimeUp) " • সময় শেষ হওয়ায় কিছু বাকি থেকে গেছে" else "")
         return open.filter { hostOf(it) !in hiddenHosts }.map { Candidate(it, "লোকাল সার্ভার ${hostOf(it)}") }
     }
 
@@ -728,32 +748,16 @@ object LiveScanner {
     }
 
     /** The stream address that a channel page gives to its player (the page issues it to every visitor). */
-    fun jatraSource(pageUrl: String, agent: String): String? {
+    fun jatraSource(pageUrl: String, agent: String, hint: String = ""): StreamParser.StreamCandidate? {
         val page = fetch(pageUrl, 4000, 8000, 3_000_000, agent)?.takeIf { it.status == 200 } ?: return null
-        return jatraSourceIn(page.text, pageUrl)
+        return jatraCandidate(page.text, pageUrl, hint)
     }
 
-    /**
-     * Adapter for the ways a channel page may hand its stream to the player: the configured pattern first
-     * ("source": "…"), then file: "…", src="…m3u8", and at last any .m3u8/.mpd address written in the page.
-     * The first one that is a real stream address is used.
-     */
-    fun jatraSourceIn(text: String, pageUrl: String): String? {
-        val clean = text.replace("\\/", "/")
-        val patterns = listOf(
-            Config.regex("jatra.sourcePattern", """"source"\s*:\s*"([^"]+)""""),
-            Regex("""\b(?:file|src|source|hls|stream|url)["']?\s*[:=]\s*["']([^"']+\.(?:m3u8|mpd)[^"']*)["']""", RegexOption.IGNORE_CASE),
-            Regex("""((?:https?:)?//[^\s"'<>()\\]+\.(?:m3u8|mpd)[^\s"'<>()\\]*)""", RegexOption.IGNORE_CASE))
-        for (pattern in patterns) {
-            for (m in pattern.findAll(clean)) {
-                // Jatrapala's own lists sometimes have a stray space ("…:8083/ SonyPIXHD/…"); it is removed.
-                val raw = m.groupValues[1].trim().replace(Regex("/\\s+"), "/").replace(" ", "%20")
-                val url = (if (raw.startsWith("//")) "http:$raw" else absolute(raw, pageUrl)) ?: continue
-                if (url.contains(".m3u8") || url.contains(".mpd")) return url
-            }
-        }
-        return null
-    }
+    /** The best stream of a channel page (see StreamParser for the adapters and the ranking). */
+    fun jatraSourceIn(text: String, pageUrl: String, hint: String = ""): String? = jatraCandidate(text, pageUrl, hint)?.url
+
+    fun jatraCandidate(text: String, pageUrl: String, hint: String = ""): StreamParser.StreamCandidate? =
+        StreamParser.best(text, pageUrl, hint, Config.regex("jatra.sourcePattern", """"source"\s*:\s*"([^"]+)""""))
 
     private fun absolute(value: String, base: String): String? = try {
         val full = URL(URL(base), value.trim()).toString()

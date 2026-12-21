@@ -51,6 +51,16 @@ for r in $(seq 1 $ROUNDS); do
 done
 log "== $NAME: $ROUNDS rounds, $EXITS exits"
 adb logcat -d > $OUT/logcat.txt
+# Playback (information only, the test does not fail on it: the emulator is outside Bangladesh, so many
+# BDIX links cannot play there). Starts, first pictures and their time, "no picture", and whether the
+# frame count kept growing while one channel was watched for 90 seconds at the start.
+P=$(grep "ISPTV-PLAY" $OUT/logcat.txt)
+STARTS=$(echo "$P" | grep -c " start")
+FIRST=$(echo "$P" | grep -c "first-frame")
+NOPIC=$(echo "$P" | grep -c "no-picture")
+MED=$(echo "$P" | grep -oE "first-frame [0-9]+" | awk '{print $2}' | sort -n | awk '{a[NR]=$1} END {if (NR) print a[int((NR+1)/2)]; else print "-"}')
+GROW=$(echo "$P" | grep -oE "frames=[0-9]+" | head -9 | cut -d= -f2 | awk 'NR==1{f=$1} {l=$1} END {if (NR<2) print "no data"; else if (l>f) print "yes (" f " -> " l ")"; else print "no (" f " -> " l ")"}')
+log "== $NAME: playback: $STARTS starts, $FIRST first pictures (median ${MED} ms), $NOPIC no-picture, frames growing in first watch: $GROW"
 grep -nE "FATAL EXCEPTION|ISPTV-CRASH|ANR in $PKG|Process: $PKG|am_crash|am_anr|Force finishing|beginning of crash" $OUT/logcat.txt | head -80 >> $REPORT
 grep -nA25 -E "FATAL EXCEPTION|ISPTV-CRASH" $OUT/logcat.txt | head -200 > $OUT/errors.txt
 echo "---- errors"; cat $OUT/errors.txt | head -120

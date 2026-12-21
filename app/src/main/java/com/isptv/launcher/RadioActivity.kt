@@ -76,7 +76,36 @@ class RadioActivity : Activity() {
     /** The link that last played for this station comes first, then the rest in list order. */
     private fun orderFor(station: Station): List<String> {
         val ok = prefs.getString("radio_ok_" + AllChannels.key(station.name), null)
-        return if (ok != null && ok in station.urls) listOf(ok) + station.urls.filter { it != ok } else station.urls.toList()
+        // The link that played last first; the rest by how often they failed lately (fewest first).
+        val rest = station.urls.filter { it != ok }.sortedBy { linkHealth(it).first }
+        return if (ok != null && ok in station.urls) listOf(ok) + rest else rest
+    }
+
+    // ---- Link health (kept on this device only): failures of each radio link and when it last failed and
+    // last played. Failures older than a day are forgotten, so a link that comes back is tried again.
+    private fun healthKey(url: String) = "rhealth_" + url.hashCode()
+
+    /** (recent failures, last failure time, last time it played) */
+    private fun linkHealth(url: String): Triple<Int, Long, Long> {
+        val parts = prefs.getString(healthKey(url), "")!!.split('|')
+        val fails = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val lastFail = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+        val lastOk = parts.getOrNull(2)?.toLongOrNull() ?: 0L
+        val fresh = System.currentTimeMillis() - lastFail < 86_400_000L
+        return Triple(if (fresh) fails else 0, lastFail, lastOk)
+    }
+
+    private fun noteLink(url: String, ok: Boolean) {
+        val (fails, lastFail, lastOk) = linkHealth(url)
+        val now = System.currentTimeMillis()
+        val value = if (ok) "0|$lastFail|$now" else "${fails + 1}|$now|$lastOk"
+        prefs.edit().putString(healthKey(url), value).apply()
+    }
+
+    /** Every link of the station failed within the last 6 hours and none has played since. */
+    private fun unhealthy(station: Station): Boolean {
+        val now = System.currentTimeMillis()
+        return station.urls.all { u -> linkHealth(u).let { (f, lf, lo) -> f > 0 && now - lf < 6 * 3_600_000L && lo < lf } }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -343,6 +372,15 @@ class RadioActivity : Activity() {
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             page.addView(row, wrap(dp(2)))
         }
+        section("লিংক (${station.urls.size}টি)")
+        val clock = java.text.SimpleDateFormat("d MMM h:mm a", java.util.Locale.US)
+        for ((n, u) in orderFor(station).withIndex()) {
+            val (fails, lastFail, lastOk) = linkHealth(u)
+            line("${n + 1}. " + (if (lastOk > 0) "শেষ চলেছে ${clock.format(java.util.Date(lastOk))}" else "এই ডিভাইসে এখনো চলেনি") +
+                (if (fails > 0) " • গত ২৪ ঘণ্টায় ব্যর্থ $fails বার (শেষ ${clock.format(java.util.Date(lastFail))})" else ""),
+                if (fails > 0) "#E8A0A0" else "#9FB3D1")
+        }
+        if (unhealthy(station)) line("এই স্টেশনের সব লিংক গত কয়েক ঘণ্টায় ব্যর্থ হয়েছে", "#E8A0A0")
         val site = about?.optString("website")?.takeIf { it.isNotEmpty() } ?: station.homepage.takeIf { it.startsWith("http") }
         site?.let { line("ওয়েবসাইট: $it", "#8A97AD") }
         about?.optString("source")?.takeIf { it.isNotEmpty() }?.let { line("তথ্যের উৎস: $it", "#6B7891") }
@@ -765,7 +803,7 @@ class RadioActivity : Activity() {
             }
             // The link that plays is remembered and tried first next time.
             if (state == Player.STATE_READY) stations.getOrNull(index)?.let { st ->
-                tryOrder.getOrNull(linkTry)?.let { prefs.edit().putString("radio_ok_" + AllChannels.key(st.name), it).apply() }
+                tryOrder.getOrNull(linkTry)?.let { prefs.edit().putString("radio_ok_" + AllChannels.key(st.name), it).apply(); noteLink(it, true) }
             }
         }
 
@@ -788,6 +826,7 @@ class RadioActivity : Activity() {
 
     private fun linkFailed() {
         run {
+            tryOrder.getOrNull(linkTry)?.let { noteLink(it, false) }
             val station = stations.getOrNull(index)
             // Another link of the same station first; only when all fail, the next station.
             if (station != null && linkTry + 1 < tryOrder.size) {

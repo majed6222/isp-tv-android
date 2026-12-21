@@ -171,6 +171,7 @@ class LiveServerActivity : Activity() {
     private lateinit var list: ListView
     private lateinit var message: TextView
 
+    private var watchTicks = 0
     private val watch = object : Runnable {
         override fun run() {
             handler.postDelayed(this, 2000)
@@ -180,6 +181,11 @@ class LiveServerActivity : Activity() {
             if (pageMode || pageShown || channels.isEmpty()) return
             if (nativeOn) {
                 val state = nativeStatus()
+                // Every 10 seconds: frames drawn and dropped so far, for the stress test (tag ISPTV-PLAY).
+                if (++watchTicks % 5 == 0 && !vlcOn) exo?.videoDecoderCounters?.let {
+                    it.ensureUpdated()
+                    android.util.Log.i("ISPTV-PLAY", "frames=${it.renderedOutputBufferCount} dropped=${it.droppedBufferCount} state=$state")
+                }
                 showState(state)
                 notePlayback(state)
                 val now = SystemClock.uptimeMillis()
@@ -1580,6 +1586,7 @@ class LiveServerActivity : Activity() {
         takenFrom.clear()
         // The info card's "শেষ সমস্যা" belongs to the channel it happened on.
         lastPictureProblem = ""
+        streamIdentity = ""
         selectedAt = SystemClock.uptimeMillis()
         prefs.edit().putString(lastKey(), channel.name).apply()
         startChannel()
@@ -1601,6 +1608,7 @@ class LiveServerActivity : Activity() {
             (if (videoDecoder.isNotEmpty()) " • ডিকোডার $videoDecoder" else "") +
             (if (softwareDecoders) " (সফটওয়্যার)" else "")
         android.util.Log.w("ISPTV-LIFE", "no picture: $detail")
+        android.util.Log.i("ISPTV-PLAY", "no-picture")
         lastPictureProblem = detail
         val name = channels.getOrNull(index)?.name.orEmpty()
         val url = currentUrl()
@@ -1650,7 +1658,8 @@ class LiveServerActivity : Activity() {
         val codec = f?.codecs ?: f?.sampleMimeType ?: videoCodecs.ifEmpty { if (hasVideoTrack) "?" else "ভিডিও ট্র্যাক নেই" }
         return "\nভিডিও: $codec" + (if (f != null && f.width > 0) " ${f.width}×${f.height}" else "") +
             (if (videoDecoder.isNotEmpty()) " • ডিকোডার $videoDecoder" + (if (softwareDecoders) " (সফটওয়্যার)" else "") else "") +
-            " • ফ্রেম $frames" + (if (lastPictureProblem.isNotEmpty()) "\nশেষ সমস্যা: $lastPictureProblem" else "")
+            " • ফ্রেম $frames" + (if (streamIdentity.isNotEmpty()) "\n$streamIdentity" else "") +
+            (if (lastPictureProblem.isNotEmpty()) "\nশেষ সমস্যা: $lastPictureProblem" else "")
     }
 
     /** The last "no picture" details, shown in the channel's info card (INFO / OK). */
@@ -1772,6 +1781,8 @@ class LiveServerActivity : Activity() {
     // The stream address really playing now. For Jatrapala, currentUrl() is the channel's web page and the
     // stream is read from it; 2.48's test and FFmpeg retry used the page address by mistake.
     private var streamNow = ""
+    // For a stream read from a web page: where it came from and how well its address matches the channel.
+    private var streamIdentity = ""
     private val decoderTestLines = ArrayList<String>()
 
     private fun startDecoderTest() {
@@ -1914,6 +1925,8 @@ class LiveServerActivity : Activity() {
 
                 override fun onRenderedFirstFrame() {
                     shutter?.visibility = View.GONE
+                    // For the stress test's playback count (tag ISPTV-PLAY).
+                    android.util.Log.i("ISPTV-PLAY", "first-frame ${SystemClock.uptimeMillis() - selectedAt}")
                 }
 
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -2127,9 +2140,13 @@ class LiveServerActivity : Activity() {
         pausePage()
         exo?.stop()
         thread {
-            val source = LiveScanner.jatraSource(url, browserAgent())
+            val hint = channels.getOrNull(index)?.name.orEmpty()
+            val candidate = LiveScanner.jatraSource(url, browserAgent(), hint)
+            val source = candidate?.url
             handler.post {
                 if (id != resolveId || isFinishing || isDestroyed) return@post
+                // Channel identity: how well the stream's address matches the channel (never "verified").
+                streamIdentity = candidate?.let { "স্ট্রিম ${it.method} থেকে • ${StreamParser.matchLabel(it.nameMatch)}" }.orEmpty()
                 if (source == null) showPage(url) else {
                     // Back to the usual header (a stream taken from a page may have set its own).
                     httpFactory?.setDefaultRequestProperties(mapOf("Referer" to "http://jatrapala.com/"))
@@ -2304,6 +2321,9 @@ class LiveServerActivity : Activity() {
         android.webkit.CookieManager.getInstance().getCookie(stream)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
         httpFactory?.setDefaultRequestProperties(headers)
         web?.loadUrl("about:blank")
+        val match = StreamParser.nameMatch(channels.getOrNull(index)?.name.orEmpty(), stream)
+        streamIdentity = "স্ট্রিম পেজের প্লেয়ার থেকে ধরা • ${StreamParser.matchLabel(match)}"
+        android.util.Log.i("ISPTV-LIFE", "page stream identity: $match for $stream")
         playStream(stream)
     }
 
@@ -2333,6 +2353,7 @@ class LiveServerActivity : Activity() {
         // A stream that drew its picture only in VLC before goes to VLC at once.
         if (!keepDecoder && needsVlc(url)) { playVlc(url); return }
         stopVlc()
+        android.util.Log.i("ISPTV-PLAY", "start")
         pictureCheck++
         val check = pictureCheck
         // Not one frame drawn 12 seconds after start, whatever the player says (a decoder that draws
