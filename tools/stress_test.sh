@@ -44,7 +44,11 @@ check() {
 for i in 1 2 3; do sleep 30; check 0 "watching"; done
 shot 02-watched
 for r in $(seq 1 $ROUNDS); do
-  case $((RANDOM % 6)) in
+  A=$((RANDOM % 6))
+  # Phone layout: the list's remote-key path (3) lands on the search box and its dialog stays open, which only
+  # a remote-less phone would never do; on the phone that round changes channel instead.
+  [ "$NAME" = "phone" ] && [ $A -eq 3 ] && A=0
+  case $A in
     0|1) adb shell input keyevent KEYCODE_DPAD_UP; act="next channel"; sleep $((3 + RANDOM % 6)) ;;
     2)   adb shell input keyevent KEYCODE_DPAD_DOWN; act="previous channel"; sleep $((3 + RANDOM % 6)) ;;
     3)   adb shell input keyevent KEYCODE_DPAD_LEFT; sleep 2; act="list"
