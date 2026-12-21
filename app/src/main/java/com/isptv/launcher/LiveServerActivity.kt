@@ -337,7 +337,7 @@ class LiveServerActivity : Activity() {
                 if (Build.VERSION.SDK_INT >= 26) add("▣") { enterPip() }
                 // Decoder test: about 2½ minutes; a second press stops it.
                 add("🔬") {
-                    if (decoderTestGen > 0) { decoderTestGen = 0; notice("ডিকোডার পরীক্ষা বন্ধ", 2000); currentUrl()?.let { restartPlayer(false, needsFfmpeg(it)); playStream(it) } }
+                    if (decoderTestGen > 0) { decoderTestGen = 0; notice("ডিকোডার পরীক্ষা বন্ধ", 2000); restartPlayer(false, needsFfmpeg(streamNow)); currentUrl()?.let { playUrl(it) } }
                     else startDecoderTest()
                 }
             }
@@ -1598,17 +1598,18 @@ class LiveServerActivity : Activity() {
         lastPictureProblem = detail
         val name = channels.getOrNull(index)?.name.orEmpty()
         val url = currentUrl()
+        val stream = streamNow.ifEmpty { null }
         // First: the same link once more with the app's own FFmpeg decoder (it plays interlaced video that
         // some devices' decoders take and then draw nothing for). It is remembered if it works.
-        if (url != null && hasVideoTrack && !ffmpegDecoding && ffmpegTriedFor != streamKey(url)) {
-            ffmpegTriedFor = streamKey(url)
+        if (stream != null && hasVideoTrack && !ffmpegDecoding && ffmpegTriedFor != streamKey(stream)) {
+            ffmpegTriedFor = streamKey(stream)
             notice("$name: ছবি আসছে না ($detail) — অ্যাপের নিজের ডিকোডারে চেষ্টা হচ্ছে…", 4000)
             restartPlayer(false, true)
-            playStream(url, keepDecoder = true)
+            playStream(stream, keepDecoder = true)
             return
         }
         // FFmpeg could not either: it is not remembered, and the device's decoders come back.
-        if (url != null && ffmpegDecoding) forgetFfmpeg(url)
+        if (stream != null && ffmpegDecoding) forgetFfmpeg(stream)
         if (softwareDecoders || ffmpegDecoding) restartPlayer(false)
         currentLink()?.let { it.fails++; it.lastFail = System.currentTimeMillis(); linksChanged = true }
         val kind = if (codecs.contains("hvc") || codecs.contains("hev") || codecs.contains("hevc", true)) "HEVC/H.265 • $detail" else detail
@@ -1654,15 +1655,21 @@ class LiveServerActivity : Activity() {
     // ---- Decoder test (🔬): the same stream with the device's decoders, its software decoders first, and
     // the app's FFmpeg, 45 seconds each; what each drew is written down so it can be sent to the developer.
     private var decoderTestGen = 0
+    // Ever-rising number for each test: a stopped test's timers never match a new one (in 2.48 a stop and a
+    // new start both used 1, so old timers wrote extra lines into the new result).
+    private var decoderTestSeq = 0
+    // The stream address really playing now. For Jatrapala, currentUrl() is the channel's web page and the
+    // stream is read from it; 2.48's test and FFmpeg retry used the page address by mistake.
+    private var streamNow = ""
     private val decoderTestLines = ArrayList<String>()
 
     private fun startDecoderTest() {
-        val url = currentUrl() ?: return
+        val url = streamNow.ifEmpty { null } ?: return
         if (!nativeOn || exo == null) {
             notice("ডিকোডার পরীক্ষা শুধু অ্যাপের নিজের প্লেয়ারে চলা চ্যানেলে হয়", 4000)
             return
         }
-        decoderTestGen++
+        decoderTestGen = ++decoderTestSeq
         decoderTestLines.clear()
         val name = channels.getOrNull(index)?.name.orEmpty()
         decoderTestLines.add("ISP TV ${BuildConfigVersion.name} • ${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE}")
@@ -1716,9 +1723,9 @@ class LiveServerActivity : Activity() {
             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                 .setPrimaryClip(android.content.ClipData.newPlainText("ISP TV decoder test", text))
         } catch (e: Exception) { }
-        // Back to normal playing.
+        // Back to normal playing (Jatrapala: its page is read again for a fresh stream address).
         restartPlayer(false, needsFfmpeg(url))
-        playStream(url)
+        currentUrl()?.let { playUrl(it) }
         android.app.AlertDialog.Builder(this)
             .setTitle("ডিকোডার পরীক্ষার ফল (কপি হয়ে গেছে)")
             .setMessage(text)
@@ -2205,6 +2212,7 @@ class LiveServerActivity : Activity() {
         // A stream that needed FFmpeg before starts with it at once; any other one with the device's decoders.
         // keepDecoder: the player was just set up on purpose (the FFmpeg retry, the decoder test) and stays so.
         // Before 2.48 the FFmpeg retry was undone right here, so FFmpeg was never really tried.
+        streamNow = url
         val wantFfmpeg = needsFfmpeg(url)
         if (!keepDecoder && exo != null && wantFfmpeg != ffmpegDecoding) restartPlayer(false, wantFfmpeg)
         pictureCheck++
