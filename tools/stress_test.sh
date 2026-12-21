@@ -20,7 +20,11 @@ why() {
 }
 alive() { [ -n "$(adb shell pidof $PKG 2>/dev/null | tr -d '\r')" ]; }
 
+adb logcat -G 16M >/dev/null 2>&1
 adb logcat -c
+# Playback lines are kept from the start in their own file (the main log can wrap in a long test).
+adb logcat -v brief -s ISPTV-PLAY:I > $OUT/play.txt 2>/dev/null &
+PLAYLOG=$!
 adb shell am start -n $PKG/.MainActivity >/dev/null 2>&1; sleep 15
 open_all
 log "== $NAME: commit ${GITHUB_SHA:-unknown}, $(date -u '+%Y-%m-%d %H:%M UTC')"
@@ -54,7 +58,8 @@ adb logcat -d > $OUT/logcat.txt
 # Playback (information only, the test does not fail on it: the emulator is outside Bangladesh, so many
 # BDIX links cannot play there). Starts, first pictures and their time, "no picture", and whether the
 # frame count kept growing while one channel was watched for 90 seconds at the start.
-P=$(grep "ISPTV-PLAY" $OUT/logcat.txt)
+kill $PLAYLOG 2>/dev/null
+P=$(grep "ISPTV-PLAY" $OUT/play.txt)
 STARTS=$(echo "$P" | grep -c " start")
 FIRST=$(echo "$P" | grep -c "first-frame")
 NOPIC=$(echo "$P" | grep -c "no-picture")
