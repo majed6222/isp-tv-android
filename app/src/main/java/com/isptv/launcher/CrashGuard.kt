@@ -10,66 +10,63 @@ import java.io.PrintWriter
 import java.io.StringWriter
 
 /**
- * Writes every fault down first (crash_note.txt and the ISPTV-CRASH log), so that the real cause can be found
- * and fixed; it is not meant to hide faults.
+ * Writes every fault down first (crash_note.txt, crash_log.txt and the ISPTV-CRASH log), so that the real cause
+ * can be found and fixed; it is not meant to hide faults.
  * - A background thread's error: written down, that job stops, the app goes on.
- * - An error on the screen's thread: written down, and the screen it happened in is closed (its state may be
- *   half changed, so it is not trusted); Home opens again and shows the note. If Home itself failed, Home is
- *   rebuilt. The app process is not killed.
- * - Out of memory, or more than 3 errors in 30 seconds (a crash loop): the app is allowed to close normally.
+ * - An error on the screen's thread: written down, then the app is started again in a fresh process (Home opens
+ *   and shows the note). Until 2.47 the same thread went on after the error, with screens closed; that kept
+ *   the app open, but objects could be left half changed by the failed step, so 2.48 restarts cleanly instead.
+ * - Out of memory, or more than 3 such restarts in 60 seconds (a crash loop): Android's own crash handling.
  */
 object CrashGuard {
 
     private var installed = false
     private var file: File? = null
-    private val recent = ArrayList<Long>()
-    // The screen in front, so that the one an error happened in can be closed.
-    private var top: java.lang.ref.WeakReference<android.app.Activity>? = null
+    private var app: Context? = null
 
     fun install(context: Context) {
         if (installed) return
         installed = true
+        app = context.applicationContext
         file = File(context.applicationContext.filesDir, "crash_note.txt")
-        (context.applicationContext as? android.app.Application)?.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
-            override fun onActivityResumed(activity: android.app.Activity) { top = java.lang.ref.WeakReference(activity) }
-            override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) { top = java.lang.ref.WeakReference(activity) }
-            override fun onActivityStarted(activity: android.app.Activity) {}
-            override fun onActivityPaused(activity: android.app.Activity) {}
-            override fun onActivityStopped(activity: android.app.Activity) {}
-            override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) {}
-            override fun onActivityDestroyed(activity: android.app.Activity) {}
-        })
         val system = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             write(thread.name, error)
-            // A background job that fails only stops itself; the screen's thread is handled below.
-            if (thread === Looper.getMainLooper().thread || error is OutOfMemoryError) system?.uncaughtException(thread, error)
-        }
-        // The screen's thread: each error is caught here and its work goes on with the next message.
-        Handler(Looper.getMainLooper()).post {
-            while (true) {
-                try {
-                    Looper.loop()
-                } catch (error: Throwable) {
-                    write("main", error)
-                    val now = SystemClock.uptimeMillis()
-                    recent.add(now)
-                    recent.removeAll { now - it > 30_000 }
-                    // Out of memory, or a crash loop: closing is the only safe thing left.
-                    if (recent.size > 3 || error is OutOfMemoryError) throw error
-                    recover()
-                }
+            val main = thread === Looper.getMainLooper().thread
+            when {
+                // A background job that fails only stops itself.
+                !main && error !is OutOfMemoryError -> Unit
+                error is OutOfMemoryError || crashLoop() -> system?.uncaughtException(thread, error)
+                else -> restart() ?: system?.uncaughtException(thread, error)
             }
         }
     }
 
-    /** The screen the error happened in is not trusted any more: it is closed (Home is rebuilt instead). */
-    private fun recover() {
-        try {
-            val activity = top?.get() ?: return
-            android.util.Log.w("ISPTV-CRASH", "recovery: closing ${activity.javaClass.simpleName}")
-            if (activity is MainActivity) activity.recreate() else activity.finish()
+    /** True after more than 3 screen-thread errors in 60 seconds (kept in a file, because each one restarts). */
+    private fun crashLoop(): Boolean {
+        return try {
+            val f = File(file?.parentFile ?: return false, "crash_times.txt")
+            val now = System.currentTimeMillis()
+            val times = (if (f.exists()) f.readText().split(',').mapNotNull { it.trim().toLongOrNull() } else emptyList())
+                .filter { now - it < 60_000 } + now
+            f.writeText(times.joinToString(","))
+            times.size > 3
         } catch (e: Throwable) {
+            false
+        }
+    }
+
+    /** Home again in a new process; this process ends. Null if that could not be started. */
+    private fun restart(): Unit? {
+        return try {
+            val context = app ?: return null
+            android.util.Log.w("ISPTV-CRASH", "restarting the app after a screen-thread error")
+            context.startActivity(android.content.Intent(context, MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            android.os.Process.killProcess(android.os.Process.myPid())
+            kotlin.system.exitProcess(10)
+        } catch (e: Throwable) {
+            null
         }
     }
 

@@ -68,6 +68,9 @@ class RadioActivity : Activity() {
 
     // Which of the current station's links is playing (0 = the first in tryOrder).
     private var linkTry = 0
+    // Raised at every station start: a delayed retry or "next station" from an earlier choice is dropped
+    // when the viewer has chosen again meanwhile.
+    private var playGen = 0
     private var tryOrder = listOf<String>()
 
     /** The link that last played for this station comes first, then the rest in list order. */
@@ -776,8 +779,9 @@ class RadioActivity : Activity() {
         val check = ++loadingCheck
         val atIndex = index
         val atTry = linkTry
+        val gen = playGen
         handler.postDelayed({
-            if (check == loadingCheck && !isFinishing && !isDestroyed && index == atIndex && linkTry == atTry &&
+            if (check == loadingCheck && gen == playGen && !isFinishing && !isDestroyed && index == atIndex && linkTry == atTry &&
                 RadioPlayback.player?.playbackState == Player.STATE_BUFFERING && RadioPlayback.player?.playWhenReady == true) linkFailed()
         }, 15_000)
     }
@@ -790,9 +794,9 @@ class RadioActivity : Activity() {
                 linkTry++
                 stateView.text = "এই লিংক চলছে না, বিকল্প লিংক ${linkTry + 1}/${tryOrder.size} চেষ্টা হচ্ছে…"
                 val url = tryOrder[linkTry]
-                val expected = index
+                val gen = playGen
                 handler.postDelayed({
-                    if (!isFinishing && !isDestroyed && index == expected) {
+                    if (!isFinishing && !isDestroyed && gen == playGen) {
                         RadioPlayback.play(this@RadioActivity, station.name, url, station.logo)
                         watchLoading()
                     }
@@ -800,7 +804,8 @@ class RadioActivity : Activity() {
                 return
             }
             stateView.text = "এই স্টেশন এখন চলছে না, পরেরটা চালানো হচ্ছে…"
-            handler.postDelayed({ if (!isFinishing && !isDestroyed) step(1) }, 2500)
+            val gen = playGen
+            handler.postDelayed({ if (!isFinishing && !isDestroyed && gen == playGen) step(1) }, 2500)
         }
     }
 
@@ -832,6 +837,7 @@ class RadioActivity : Activity() {
         if (RadioPlayback.player == null) startPlayer()
         tryOrder = orderFor(station)
         linkTry = 0
+        playGen++
         RadioPlayback.play(this, station.name, tryOrder.first(), station.logo)
         watchLoading()
     }

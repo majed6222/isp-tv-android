@@ -83,13 +83,25 @@ class LiveServerActivity : Activity() {
     /** A stream without its changing token: "/StarSports1HD/index.m3u8" on its host. */
     private fun streamKey(url: String) = url.substringBefore('?')
 
-    /** Streams that showed no picture with the device's decoders but did with FFmpeg (kept for next time). */
-    private fun needsFfmpeg(url: String) =
-        prefs.getStringSet("ffmpeg_streams", emptySet())!!.contains(streamKey(url))
+    /**
+     * Streams that showed no picture with the device's decoders but did with FFmpeg, kept for 7 days
+     * ("address|time"), so that a stream that changes format later is tried with the device's decoders again.
+     */
+    private fun ffmpegEntries(): Map<String, Long> =
+        prefs.getStringSet("ffmpeg_streams2", emptySet())!!.mapNotNull { e ->
+            val at = e.substringAfterLast('|', "").toLongOrNull() ?: return@mapNotNull null
+            e.substringBeforeLast('|') to at
+        }.toMap()
+
+    private fun needsFfmpeg(url: String): Boolean {
+        val at = ffmpegEntries()[streamKey(url)] ?: return false
+        return System.currentTimeMillis() - at < 7 * 86_400_000L
+    }
 
     private fun rememberFfmpeg(url: String) {
-        val set = HashSet(prefs.getStringSet("ffmpeg_streams", emptySet())!!)
-        if (set.add(streamKey(url))) prefs.edit().putStringSet("ffmpeg_streams", set).apply()
+        val now = System.currentTimeMillis()
+        val kept = ffmpegEntries().filter { (k, at) -> k != streamKey(url) && now - at < 7 * 86_400_000L }
+        prefs.edit().putStringSet("ffmpeg_streams2", (kept + (streamKey(url) to now)).map { "${it.key}|${it.value}" }.toSet()).apply()
     }
     private var linkPanel: LinearLayout? = null
     // The sections of the list that are open (null: not decided yet), and the section titles in list order.
@@ -176,6 +188,7 @@ class LiveServerActivity : Activity() {
                 // "সব চ্যানেল": a link that has not started after 8 seconds, or stops for 12 seconds while
                 // playing, gives way to the next fastest link of the same channel.
                 val limit = if (smoothSince == 0L) 8_000 else 12_000
+                if (decoderTestGen > 0) stallSince = 0L
                 if (stallSince != 0L && now - stallSince > limit && canAutoSwitch()) {
                     stallSince = 0L
                     nextLink(true)
@@ -322,6 +335,11 @@ class LiveServerActivity : Activity() {
                         else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 }
                 if (Build.VERSION.SDK_INT >= 26) add("▣") { enterPip() }
+                // Decoder test: about 2½ minutes; a second press stops it.
+                add("🔬") {
+                    if (decoderTestGen > 0) { decoderTestGen = 0; notice("ডিকোডার পরীক্ষা বন্ধ", 2000); currentUrl()?.let { restartPlayer(false, needsFfmpeg(it)); playStream(it) } }
+                    else startDecoderTest()
+                }
             }
             // Leaving needs a second press within 3 seconds, so that a stray touch does not close the channel.
             add("⌂") {
@@ -1544,6 +1562,8 @@ class LiveServerActivity : Activity() {
 
     private fun play(position: Int) {
         val channel = channels.getOrNull(position) ?: return
+        // Another channel stops a decoder test that is running.
+        decoderTestGen = 0
         if (position != index) previous = index
         index = position
         shownHeight = 0
@@ -1584,7 +1604,7 @@ class LiveServerActivity : Activity() {
             ffmpegTriedFor = streamKey(url)
             notice("$name: ছবি আসছে না ($detail) — অ্যাপের নিজের ডিকোডারে চেষ্টা হচ্ছে…", 4000)
             restartPlayer(false, true)
-            playStream(url)
+            playStream(url, keepDecoder = true)
             return
         }
         // FFmpeg could not either: it is not remembered, and the device's decoders come back.
@@ -1627,8 +1647,83 @@ class LiveServerActivity : Activity() {
     }
 
     private fun forgetFfmpeg(url: String) {
-        val set = HashSet(prefs.getStringSet("ffmpeg_streams", emptySet())!!)
-        if (set.remove(streamKey(url))) prefs.edit().putStringSet("ffmpeg_streams", set).apply()
+        val kept = ffmpegEntries().filter { it.key != streamKey(url) }
+        prefs.edit().putStringSet("ffmpeg_streams2", kept.map { "${it.key}|${it.value}" }.toSet()).apply()
+    }
+
+    // ---- Decoder test (🔬): the same stream with the device's decoders, its software decoders first, and
+    // the app's FFmpeg, 45 seconds each; what each drew is written down so it can be sent to the developer.
+    private var decoderTestGen = 0
+    private val decoderTestLines = ArrayList<String>()
+
+    private fun startDecoderTest() {
+        val url = currentUrl() ?: return
+        if (!nativeOn || exo == null) {
+            notice("ডিকোডার পরীক্ষা শুধু অ্যাপের নিজের প্লেয়ারে চলা চ্যানেলে হয়", 4000)
+            return
+        }
+        decoderTestGen++
+        decoderTestLines.clear()
+        val name = channels.getOrNull(index)?.name.orEmpty()
+        decoderTestLines.add("ISP TV ${BuildConfigVersion.name} • ${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE}")
+        decoderTestLines.add("চ্যানেল: $name")
+        decoderTestLines.add("লিংক: ${streamKey(url)}")
+        decoderTestStep(0, decoderTestGen, url)
+    }
+
+    private fun decoderTestStep(step: Int, gen: Int, url: String) {
+        if (gen != decoderTestGen || isFinishing || isDestroyed) return
+        val modes = listOf(Triple("ডিভাইসের ডিকোডার", false, false), Triple("সফটওয়্যার ডিকোডার আগে", true, false), Triple("অ্যাপের FFmpeg", false, true))
+        if (step >= modes.size) { finishDecoderTest(url); return }
+        val (label, software, ffmpeg) = modes[step]
+        notice("ডিকোডার পরীক্ষা ${step + 1}/3: $label (৪৫ সেকেন্ড)…", 45_000)
+        restartPlayer(software, ffmpeg)
+        playStream(url, keepDecoder = true)
+        val started = SystemClock.uptimeMillis()
+        var firstFrameAt = 0L
+        var bufferings = 0
+        var error = ""
+        val p = exo
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() { if (firstFrameAt == 0L) firstFrameAt = SystemClock.uptimeMillis() }
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_BUFFERING && firstFrameAt != 0L) bufferings++ }
+            override fun onPlayerError(e: androidx.media3.common.PlaybackException) { error = e.errorCodeName }
+        }
+        p?.addListener(listener)
+        handler.postDelayed({
+            if (gen != decoderTestGen) return@postDelayed
+            val q = exo
+            val c = q?.videoDecoderCounters?.also { it.ensureUpdated() }
+            val f = q?.videoFormat
+            val line = "${step + 1}. $label: " + (if (c == null) "ভিডিও ডিকোডার চালু হয়নি" else
+                "ফ্রেম ${c.renderedOutputBufferCount}, বাদ পড়া ${c.droppedBufferCount} (একটানা সর্বোচ্চ ${c.maxConsecutiveDroppedBufferCount})") +
+                " • প্রথম ছবি " + (if (firstFrameAt == 0L) "আসেনি" else "${(firstFrameAt - started) / 100 / 10.0} সে") +
+                " • বাফার $bufferings বার" +
+                (if (videoDecoder.isNotEmpty()) " • ডিকোডার $videoDecoder" else "") +
+                (if (f != null) " • ${f.codecs ?: f.sampleMimeType} ${f.width}×${f.height}" + (if (f.frameRate > 0) " ${f.frameRate}fps" else "") else "") +
+                (if (error.isNotEmpty()) " • ত্রুটি $error" else "")
+            decoderTestLines.add(line)
+            q?.removeListener(listener)
+            decoderTestStep(step + 1, gen, url)
+        }, 45_000)
+    }
+
+    private fun finishDecoderTest(url: String) {
+        decoderTestGen = 0
+        val text = decoderTestLines.joinToString("\n")
+        try { java.io.File(filesDir, "decoder_test.txt").appendText("\n===== " + java.util.Date() + "\n" + text + "\n") } catch (e: Exception) { }
+        try {
+            (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .setPrimaryClip(android.content.ClipData.newPlainText("ISP TV decoder test", text))
+        } catch (e: Exception) { }
+        // Back to normal playing.
+        restartPlayer(false, needsFfmpeg(url))
+        playStream(url)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("ডিকোডার পরীক্ষার ফল (কপি হয়ে গেছে)")
+            .setMessage(text)
+            .setPositiveButton("ঠিক আছে", null)
+            .show()
     }
 
     // The phone's or TV's own player (ExoPlayer) plays first. If it cannot play a channel, the video page tries it.
@@ -1733,6 +1828,8 @@ class LiveServerActivity : Activity() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    // The decoder test writes the error down itself and goes on to its next decoder.
+                    if (decoderTestGen > 0) return
                     val url = currentUrl() ?: return
                     handler.post {
                         if (isFinishing || isDestroyed) return@post
@@ -2104,10 +2201,12 @@ class LiveServerActivity : Activity() {
         if (jatra) watchPageForStream(url)
     }
 
-    private fun playStream(url: String) {
+    private fun playStream(url: String, keepDecoder: Boolean = false) {
         // A stream that needed FFmpeg before starts with it at once; any other one with the device's decoders.
+        // keepDecoder: the player was just set up on purpose (the FFmpeg retry, the decoder test) and stays so.
+        // Before 2.48 the FFmpeg retry was undone right here, so FFmpeg was never really tried.
         val wantFfmpeg = needsFfmpeg(url)
-        if (exo != null && wantFfmpeg != ffmpegDecoding) restartPlayer(false, wantFfmpeg)
+        if (!keepDecoder && exo != null && wantFfmpeg != ffmpegDecoding) restartPlayer(false, wantFfmpeg)
         pictureCheck++
         val check = pictureCheck
         // Not one frame drawn 12 seconds after start, whatever the player says (a decoder that draws
@@ -2115,6 +2214,7 @@ class LiveServerActivity : Activity() {
         handler.postDelayed({
             val p = exo ?: return@postDelayed
             val frames = p.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount } ?: 0
+            if (decoderTestGen > 0) return@postDelayed
             if (check == pictureCheck && !isFinishing && !isDestroyed && nativeOn && p.playWhenReady && hasVideoTrack && frames == 0)
                 noPicture(videoCodecs, check)
             else if (check == pictureCheck && ffmpegDecoding && frames > 0) rememberFfmpeg(url)

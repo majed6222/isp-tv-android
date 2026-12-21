@@ -15,7 +15,8 @@ import urllib.parse
 import urllib.request
 
 LIST_FILE = 'app/src/main/assets/youtube.json'
-# search.list allows 100 calls a day. Two per run, every 30 minutes, is at most 96.
+# search.list costs 100 quota units a call. The workflow checks every 10 minutes but allows two searches
+# only once an hour (SEARCHES_PER_RUN=2 every 6th round, else 0): at most 48 a day.
 # A run started by hand does more, to fill in newly added channels at once.
 SEARCHES_PER_RUN = int(os.environ.get('SEARCHES_PER_RUN') or 2)
 VIDEO_ID = re.compile(r'(?:youtube\.com/(?:live/|watch\?v=|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])')
