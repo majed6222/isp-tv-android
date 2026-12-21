@@ -1,18 +1,50 @@
 # Candidate BDIX live TV servers, from public community lists (see the isp-nuvio project, addon/bdix-list.txt).
 # The app asks each address once and keeps only those that answer on the current network and look like live TV.
 # One per line: address <TAB> name. Lines starting with # are ignored.
+# From sites.google.com/view/bdixftpserverlist/live-tv-servers (December 2026).
+# From bdix.pro.bd live_tv_servers.json (December 2026).
 http://10.16.100.244/livetv.php	
+http://10.233.233.12	
 http://10.6.6.2/	Sarker Net Live TV
 http://100.100.100.2/	ICC FTP / BDIX Live TV
+http://103.102.27.172	Link 71
 http://103.107.160.37/FTP/TVSeries	Saltsync Limited
+http://103.113.224.68	Aftabnagar Online
+http://103.114.36.14/	BDIX Sports
 http://103.135.134.226/	Alivenet Bogura FTP
+http://103.136.200.246	AMRBD
+http://103.138.183.6	
+http://103.150.6.2	Khulna
+http://103.214.156.2	Satrong
 http://103.49.168.107	Exord Online (E-Box Live)
 http://103.56.6.6	Nms Technologies Limited (Jhakkas.Live)
 http://103.56.6.6/Data	Nms Technologies Limited (Jhakkas.Live)
+http://103.77.188.2	
+http://103.84.253.5	
+http://103.85.196.10	
+http://11.11.11.11	
+http://113.212.111.246	Movie Bazar
+http://15.1.1.10	BDIPTV
 http://172.127.27.102/	Alive Network
+http://172.16.29.28	
+http://172.16.50.2	SAM Online (DhakaFlix)
+http://172.16.50.22	SAM Online (DhakaFlix)
+http://172.20.1.1	DDN (CTGTV)
+http://172.21.22.2/	Dhaka Flix 2
+http://172.21.22.3/	Dhaka Flix
+http://172.27.27.27:8080	Cogent Broadband (KhulnaFlix)
+http://172.27.27.3	Stargate (StarflixBD)
+http://172.27.27.85	KS Network
+http://172.50.50.8	Dhaka Fiber Net
+http://175.41.46.16	
+http://30.30.30.30	UNIX
+http://50.50.50.80/	Maa Internet Live TV
+http://59.153.100.77	Dot Internet
 http://aklivetv.com	
 http://aktube.live	Aknetworks
 http://alphamediazone.com/moviedom/	Alpha Streaming
+http://amrbd.com	AMRBD
+http://banglaflix.com.bd	Bangla Flix
 http://bciptv.net	
 http://bdiptv.com	Bdip Tv
 http://bdiptv.net	
@@ -20,16 +52,19 @@ http://bdiptv.stream/
 http://bdixtv.info	
 http://bdixtv.live/	
 http://bdtv.live	
+http://bokasoka.net:8080	Cogent Broadband (KhulnaFlix)
 http://bossbd.live	Bossbd
 http://c1live.com	
 http://cdn.s-flix.live	Frc Broadband Internet
 http://cinemacity.live	Rainbow Networks
 http://ctgstream.com/	CTG Stream
 http://ctgtv.live	
+http://ddn.oncast.me	DDN (CTGTV)
 http://dflix.live	Dflix
 http://dhakaiptv.com	Dhaka Download
 http://dugdugilive.com	
 http://dugduglive.com	
+http://durbinlive.com	
 http://emby.rangdhanu.live	Rangdhanu Live
 http://fileserver.ebox.live	EBox FTP
 http://fs.ebox.live	EBox FS
@@ -43,6 +78,7 @@ http://fs1.mebd.net	Nms Technologies Limited (Jhakkas.Live)
 http://fs2.ebox.live	
 http://ftp.timepassbd.live	Timepass FTP
 http://fz.moviemela.live:8096	
+http://globalbanglatv.com	Global Bangla TV
 http://hdtv.rangdhanu.live	
 http://iboxbd.live	
 http://ihub.live	iHub Movie
@@ -52,10 +88,13 @@ http://iptv.mcnbd.com
 http://jhakkas.live	Nms Technologies Limited (Jhakkas.Live)
 http://jhakkas.live/Data	Nms Technologies Limited (Jhakkas.Live)
 http://justmovie.live	
+http://khulna.bid	Khulna
+http://khulnaplex.net/tv	Daulatpur Online (KhulnaPlex)
 http://khulnatv.live	
 http://live.bdlan.net	
 http://live.ctgoz.com	
 http://live.moviebazar.net	
+http://livetv.com.bd	
 http://livetv.mirpur.online	
 http://mathanosto.top/tv/	
 http://megaflix.tv	Sunlit Network
@@ -78,7 +117,9 @@ http://plusbox.tv
 http://projapoti.live	
 http://roarmediazone.com/live-tv.html	
 http://s-flix.live	Frc Broadband Internet
+http://serverbd247.com	Serverbd247
 http://sg-cdn.ihub.live:8787/download/games	Inspire Broadband (Ihub)
+http://smartbox.digital	Chittagong Online (SmartBox)
 http://streaming.xiddigital.com	
 http://sunlit.tv	Sunlit Network
 http://timepassbd.live/	TimePassBD
@@ -89,6 +130,7 @@ http://tv.amrbd.com
 http://tv.anosbd.com	
 http://tv.ayanmedia.net	
 http://tv.basnetbd.com/	
+http://tv.bdixsports.com	
 http://tv.ctgoz.com	
 http://tv.dflix.live	
 http://tv.dfn.net	
@@ -125,6 +167,7 @@ http://www.amaze-tv.com
 http://www.ctgstream.com	E-Village Internet
 http://www.ctgtv.live/	
 http://www.dailyvision.tv	
+http://www.dnftpbd.com/	Dream Flix
 http://www.duggilive.com/	
 http://www.ebox.live/	EBox
 http://www.exordonline.com	Exord Online (E-Box Live)
@@ -140,50 +183,14 @@ https://gazitv.xyz
 https://iptv.jadoodigital.com	
 https://iptv.ksnetworkbd.com	
 https://iptv.race.net.bd	
+https://livebdix.com	Live BDIX TV
 https://moon2tv.webs.com	Moon Cable Tv
 https://realstation.live	Realstation Broadband
 https://srnetworks.webs.com/ftp-live-tv	Sr Networks
+https://tv.livebdix.com	Live BDIX TV
 https://tv.nbox.live	
 https://tv.rangdhanu.live	
 https://www.citynet.live	Citynet Internet
 https://www.cmclbd.com	Chittagong Multi Channel Limited
 https://www.mojaloss.stream	Moja Loss
 https://www.rangdhanu.live	Rangdhanu Live
-# From sites.google.com/view/bdixftpserverlist/live-tv-servers (December 2026).
-http://ddn.oncast.me	DDN (CTGTV)
-http://172.20.1.1	DDN (CTGTV)
-http://103.136.200.246	AMRBD
-http://amrbd.com	AMRBD
-http://smartbox.digital	Chittagong Online (SmartBox)
-http://30.30.30.30	UNIX
-http://bokasoka.net:8080	Cogent Broadband (KhulnaFlix)
-http://172.27.27.27:8080	Cogent Broadband (KhulnaFlix)
-http://172.27.27.3	Stargate (StarflixBD)
-http://15.1.1.10	BDIPTV
-http://59.153.100.77	Dot Internet
-http://103.214.156.2	Satrong
-http://172.16.50.22	SAM Online (DhakaFlix)
-http://172.16.50.2	SAM Online (DhakaFlix)
-http://103.102.27.172	Link 71
-http://113.212.111.246	Movie Bazar
-http://103.113.224.68	Aftabnagar Online
-http://172.50.50.8	Dhaka Fiber Net
-http://172.27.27.85	KS Network
-http://103.150.6.2	Khulna
-http://khulna.bid	Khulna
-https://livebdix.com	Live BDIX TV
-https://tv.livebdix.com	Live BDIX TV
-http://khulnaplex.net/tv	Daulatpur Online (KhulnaPlex)
-http://175.41.46.16	
-http://103.84.253.5	
-http://103.77.188.2	
-http://11.11.11.11	
-http://103.138.183.6	
-http://103.85.196.10	
-http://172.16.29.28	
-http://10.233.233.12	
-http://tv.bdixsports.com	
-http://livetv.com.bd	
-http://durbinlive.com	
-# From bdix.pro.bd live_tv_servers.json (December 2026).
-http://globalbanglatv.com	Global Bangla TV
