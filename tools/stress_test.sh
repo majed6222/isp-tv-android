@@ -2,6 +2,9 @@
 # Automatic test of "সব চ্যানেল" on an emulator: watches, changes channels, opens the list, again and again,
 # and writes down every time the app leaves the channel screen, crashes, or stops answering.
 # Usage: stress_test.sh <name> <rounds>
+# (Until 2.50 the name "সব চ্যানেল" went to the device unquoted: adb's shell split it at the space, the "all"
+# flag was lost and the screen opened as a single server whose list could not be read. Earlier tests therefore
+# pressed keys on an empty channel screen and never played a channel. The name is quoted for the device now.)
 NAME=${1:-test}; ROUNDS=${2:-60}
 PKG=com.isptv.launcher
 OUT=out-$NAME; mkdir -p $OUT
@@ -11,7 +14,7 @@ shot() { adb exec-out screencap -p > $OUT/$1.png 2>/dev/null; }
 open_all() {
   adb shell am start -n $PKG/.LiveServerActivity \
     --es url https://raw.githubusercontent.com/majed6222/isp-tv-android/main/app/src/main/assets/playlists.json \
-    --es name "সব চ্যানেল" --ez all true 2>&1 | grep -iE "error|denial|exception" | tee -a $REPORT
+    --es name "'সব চ্যানেল'" --ez all true 2>&1 | grep -iE "error|denial|exception" | tee -a $REPORT
 }
 on_screen() { adb shell dumpsys activity activities 2>/dev/null | grep -E "mResumedActivity|topResumedActivity" | grep -q LiveServerActivity; }
 why() {
