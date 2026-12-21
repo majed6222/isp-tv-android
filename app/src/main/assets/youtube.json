@@ -39,7 +39,7 @@
   {"group": "বাংলাদেশ নিউজ", "name": "mytv News", "url": "", "channelId": "UC66GWNX7DG04XOMIee47Hwg", "country": "BD", "lang": ""},
   {"group": "বাংলাদেশ নিউজ", "name": "Deepto News", "url": "", "channelId": "UC8uzDYcztPf-fICdGTowAAA", "country": "BD", "lang": ""},
   {"group": "বাংলাদেশ নিউজ", "name": "Global TV News", "url": "", "channelId": "UCUxdUUZZNXrZprkqTja0Ltg", "country": "BD", "lang": ""},
-  {"group": "বাংলাদেশ নিউজ", "name": "GTV News", "url": "https://www.youtube.com/live/r20TRZWCi8s", "channelId": "UCjIi0uZg4h5Ar8gvLDTrGwA", "country": "BD", "lang": "", "verified": "2026-12-21"},
+  {"group": "বাংলাদেশ নিউজ", "name": "GTV News", "url": "", "channelId": "UCjIi0uZg4h5Ar8gvLDTrGwA", "country": "BD", "lang": "", "verified": "2026-12-21", "offSince": "2026-12-21"},
   {"group": "বাংলাদেশ নিউজ", "name": "Channel S News", "url": "", "channelId": "UCdToTtQYK7AYsarULHfU1EQ", "country": "BD", "lang": ""},
   {"group": "কলকাতা নিউজ", "name": "ABP Ananda", "url": "https://www.youtube.com/live/PKwLsAu-z10", "channelId": "UCv3rFzn-GHGtqzXiaq3sWNg", "country": "IN", "lang": "", "verified": "2026-12-21"},
   {"group": "কলকাতা নিউজ", "name": "Zee 24 Ghanta", "url": "https://www.youtube.com/live/vbsu2puWDz8", "channelId": "UCdF5Q5QVbYstYrTfpgUl0ZA", "country": "IN", "lang": "", "verified": "2026-12-21"},
