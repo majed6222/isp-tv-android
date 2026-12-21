@@ -11,8 +11,8 @@ android {
         applicationId = "com.isptv.launcher"
         minSdk = 23
         targetSdk = 35
-        versionCode = 77
-        versionName = "2.49"
+        versionCode = 78
+        versionName = "2.50"
     }
 
     signingConfigs {
@@ -32,6 +32,9 @@ android {
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
+            // Phones and TV boxes are ARM: the release APK carries only ARM native code (VLC is large).
+            // Debug builds keep every kind, for the x86 emulators of the stress test.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
 
@@ -64,6 +67,11 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // FFmpeg audio decoders (AC3, E-AC3 …), used only when the device cannot play a sound format itself.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+    // VLC's player (LGPL 2.1), only for streams whose picture the device's own decoders cannot draw
+    // (interlaced 1080i sports and foreign channels on some phones). The FFmpeg video path tried in
+    // 2.43.9–2.49 never worked: the jellyfin library has no video decoding and Media3's
+    // ExperimentalFfmpegVideoRenderer is an unfinished stub (androidx/media 1.11.2, PR #1591 not merged).
+    implementation("org.videolan.android:libvlc-all:3.6.0")
     // Tests only, not inside the app.
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
