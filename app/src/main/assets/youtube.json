@@ -66,7 +66,7 @@
   {"group": "বিনোদন", "name": "mytv", "url": "", "channelId": "UC9zgYOQB6zkleAQjW53DLeQ", "country": "BD", "lang": ""},
   {"group": "বিনোদন", "name": "Global TV", "url": "https://www.youtube.com/live/p1j7m1ASKP4", "channelId": "UCCzlwMi5I8ievuVCikUoQIA", "country": "TZ", "lang": "sw", "verified": "2026-12-21"},
   {"group": "বিনোদন", "name": "Mohona TV", "url": "", "channelId": "UC9b_MnX3HN9ABYT89QqYMTw", "country": "BD", "lang": "bn"},
-  {"group": "বিনোদন", "name": "Ananda TV", "url": "", "channelId": "UCjYHHBaJWbqFVBKzyq495QA", "country": "BD", "lang": ""},
+  {"group": "বিনোদন", "name": "Ananda TV", "url": "https://www.youtube.com/live/Lwf80lWllXA", "channelId": "UCjYHHBaJWbqFVBKzyq495QA", "country": "BD", "lang": "", "verified": "2026-12-21"},
   {"group": "বিনোদন", "name": "Duronto TV", "url": "", "channelId": "UCFpAtv5HG8zFVTblY4liS5g", "country": "BD", "lang": "bn"},
   {"group": "বিনোদন", "name": "Gaan Bangla", "url": "", "channelId": "UCQE1lrNtxcz0Na4F0afHrPw", "country": "BD", "lang": ""},
   {"group": "English News", "name": "BBC News", "url": "", "handle": "@BBCNews", "channelId": "UC16niRr50-MSBwiO3YDb3RA", "country": "GB", "lang": "en"},
