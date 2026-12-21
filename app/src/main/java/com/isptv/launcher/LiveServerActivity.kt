@@ -84,24 +84,24 @@ class LiveServerActivity : Activity() {
     private fun streamKey(url: String) = url.substringBefore('?')
 
     /**
-     * Streams that showed no picture with the device's decoders but did with FFmpeg, kept for 7 days
+     * Streams that showed no picture with the device's decoders but did with VLC, kept for 7 days
      * ("address|time"), so that a stream that changes format later is tried with the device's decoders again.
      */
-    private fun ffmpegEntries(): Map<String, Long> =
-        prefs.getStringSet("ffmpeg_streams2", emptySet())!!.mapNotNull { e ->
+    private fun vlcEntries(): Map<String, Long> =
+        prefs.getStringSet("vlc_streams", emptySet())!!.mapNotNull { e ->
             val at = e.substringAfterLast('|', "").toLongOrNull() ?: return@mapNotNull null
             e.substringBeforeLast('|') to at
         }.toMap()
 
-    private fun needsFfmpeg(url: String): Boolean {
-        val at = ffmpegEntries()[streamKey(url)] ?: return false
+    private fun needsVlc(url: String): Boolean {
+        val at = vlcEntries()[streamKey(url)] ?: return false
         return System.currentTimeMillis() - at < 7 * 86_400_000L
     }
 
-    private fun rememberFfmpeg(url: String) {
+    private fun rememberVlc(url: String) {
         val now = System.currentTimeMillis()
-        val kept = ffmpegEntries().filter { (k, at) -> k != streamKey(url) && now - at < 7 * 86_400_000L }
-        prefs.edit().putStringSet("ffmpeg_streams2", (kept + (streamKey(url) to now)).map { "${it.key}|${it.value}" }.toSet()).apply()
+        val kept = vlcEntries().filter { (k, at) -> k != streamKey(url) && now - at < 7 * 86_400_000L }
+        prefs.edit().putStringSet("vlc_streams", (kept + (streamKey(url) to now)).map { "${it.key}|${it.value}" }.toSet()).apply()
     }
     private var linkPanel: LinearLayout? = null
     // The sections of the list that are open (null: not decided yet), and the section titles in list order.
@@ -189,6 +189,8 @@ class LiveServerActivity : Activity() {
                 // playing, gives way to the next fastest link of the same channel.
                 val limit = if (smoothSince == 0L) 8_000 else 12_000
                 if (decoderTestGen > 0) stallSince = 0L
+                // VLC has its own 15-second picture check; links are not changed under it meanwhile.
+                if (vlcOn && !vlcPicture) stallSince = 0L
                 if (stallSince != 0L && now - stallSince > limit && canAutoSwitch()) {
                     stallSince = 0L
                     nextLink(true)
@@ -337,7 +339,7 @@ class LiveServerActivity : Activity() {
                 if (Build.VERSION.SDK_INT >= 26) add("▣") { enterPip() }
                 // Decoder test: about 2½ minutes; a second press stops it.
                 add("🔬") {
-                    if (decoderTestGen > 0) { decoderTestGen = 0; notice("ডিকোডার পরীক্ষা বন্ধ", 2000); restartPlayer(false, needsFfmpeg(streamNow)); currentUrl()?.let { playUrl(it) } }
+                    if (decoderTestGen > 0) { decoderTestGen = 0; notice("ডিকোডার পরীক্ষা বন্ধ", 2000); stopVlc(); restartPlayer(false); currentUrl()?.let { playUrl(it) } }
                     else startDecoderTest()
                 }
             }
@@ -458,6 +460,10 @@ class LiveServerActivity : Activity() {
         val frame = FrameLayout(this)
         val sv = SurfaceView(this)
         frame.addView(sv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // VLC's picture, for streams the device's decoders cannot draw (hidden until used).
+        val vl = org.videolan.libvlc.util.VLCVideoLayout(this).apply { visibility = View.GONE }
+        frame.addView(vl, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        vlcLayout = vl
         // Black until the new channel's first picture: the last channel's frame must not stay on screen
         // (it looked as if the new channel was "stuck" on the old one).
         val shut = View(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
@@ -1599,18 +1605,22 @@ class LiveServerActivity : Activity() {
         val name = channels.getOrNull(index)?.name.orEmpty()
         val url = currentUrl()
         val stream = streamNow.ifEmpty { null }
-        // First: the same link once more with the app's own FFmpeg decoder (it plays interlaced video that
-        // some devices' decoders take and then draw nothing for). It is remembered if it works.
-        if (stream != null && hasVideoTrack && !ffmpegDecoding && ffmpegTriedFor != streamKey(stream)) {
-            ffmpegTriedFor = streamKey(stream)
-            notice("$name: ছবি আসছে না ($detail) — অ্যাপের নিজের ডিকোডারে চেষ্টা হচ্ছে…", 4000)
-            restartPlayer(false, true)
-            playStream(stream, keepDecoder = true)
+        // First: the same link once more in VLC (its own decoder plays interlaced H.264 that some phones'
+        // decoders take and then draw nothing for). It is remembered if a picture comes.
+        if (stream != null && hasVideoTrack && vlcTriedFor != streamKey(stream)) {
+            vlcTriedFor = streamKey(stream)
+            notice("$name: ছবি আসছে না ($detail) — VLC প্লেয়ারে চেষ্টা হচ্ছে…", 4000)
+            playVlc(stream)
             return
         }
-        // FFmpeg could not either: it is not remembered, and the device's decoders come back.
-        if (stream != null && ffmpegDecoding) forgetFfmpeg(stream)
-        if (softwareDecoders || ffmpegDecoding) restartPlayer(false)
+        if (softwareDecoders) restartPlayer(false)
+        pictureFallback(detail, codecs)
+    }
+
+    /** No picture with any player here: another link, Jatrapala's own page, or a plain notice. */
+    private fun pictureFallback(detail: String, codecs: String) {
+        val name = channels.getOrNull(index)?.name.orEmpty()
+        val url = currentUrl()
         currentLink()?.let { it.fails++; it.lastFail = System.currentTimeMillis(); linksChanged = true }
         val kind = if (codecs.contains("hvc") || codecs.contains("hev") || codecs.contains("hevc", true)) "HEVC/H.265 • $detail" else detail
         if (canAutoSwitch()) {
@@ -1628,13 +1638,18 @@ class LiveServerActivity : Activity() {
     /** What the player is doing with the picture right now, for the info card: format, size, decoder, frames. */
     private fun videoLine(): String {
         if (!nativeOn) return if (pageShown) "\nভিডিও: ওয়েবসাইটের পেজ-প্লেয়ারে চলছে (অ্যাপের প্লেয়ারে নয়)" else ""
+        if (vlcOn) {
+            val st = try { vlcPlayer?.media?.stats } catch (e: Throwable) { null }
+            return "\nভিডিও: VLC প্লেয়ারে" + (if (vlcPicture) "" else " (ছবি এখনো আসেনি)") +
+                (if (st != null) " • ডিকোড ${st.decodedVideo}, দেখানো ${st.displayedPictures}, হারানো ${st.lostPictures}" else "") +
+                (if (lastPictureProblem.isNotEmpty()) "\nশেষ সমস্যা: $lastPictureProblem" else "")
+        }
         val p = exo ?: return ""
         val f = p.videoFormat
         val frames = p.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount } ?: 0
         val codec = f?.codecs ?: f?.sampleMimeType ?: videoCodecs.ifEmpty { if (hasVideoTrack) "?" else "ভিডিও ট্র্যাক নেই" }
         return "\nভিডিও: $codec" + (if (f != null && f.width > 0) " ${f.width}×${f.height}" else "") +
             (if (videoDecoder.isNotEmpty()) " • ডিকোডার $videoDecoder" + (if (softwareDecoders) " (সফটওয়্যার)" else "") else "") +
-            (if (ffmpegDecoding) " • অ্যাপের FFmpeg" else "") +
             " • ফ্রেম $frames" + (if (lastPictureProblem.isNotEmpty()) "\nশেষ সমস্যা: $lastPictureProblem" else "")
     }
 
@@ -1647,13 +1662,109 @@ class LiveServerActivity : Activity() {
         startNativePlayer(softwareFirst, ffmpegVideo)
     }
 
-    private fun forgetFfmpeg(url: String) {
-        val kept = ffmpegEntries().filter { it.key != streamKey(url) }
-        prefs.edit().putStringSet("ffmpeg_streams2", kept.map { "${it.key}|${it.value}" }.toSet()).apply()
+    private fun forgetVlc(url: String) {
+        val kept = vlcEntries().filter { it.key != streamKey(url) }
+        prefs.edit().putStringSet("vlc_streams", kept.map { "${it.key}|${it.value}" }.toSet()).apply()
+    }
+
+    // ---- VLC: streams whose picture the device's decoders cannot draw. ExoPlayer stays the player for
+    // everything else; VLC is used only after "no picture", or for a stream that needed it before (7 days).
+    private var vlcLib: org.videolan.libvlc.LibVLC? = null
+    private var vlcPlayer: org.videolan.libvlc.MediaPlayer? = null
+    private var vlcLayout: org.videolan.libvlc.util.VLCVideoLayout? = null
+    private var vlcAttached = false
+    private var vlcOn = false
+    private var vlcPicture = false
+    private var vlcState = "loading"
+    private var vlcTriedFor = ""
+    private var vlcFirstPictureAt = 0L
+    private var vlcError = ""
+
+    private fun playVlc(url: String) {
+        streamNow = url
+        pictureCheck++
+        val check = pictureCheck
+        try {
+            val lib = vlcLib ?: org.videolan.libvlc.LibVLC(this, arrayListOf("--deinterlace=1", "--deinterlace-mode=yadif", "--stats"))
+                .also { vlcLib = it }
+            val mp = vlcPlayer ?: org.videolan.libvlc.MediaPlayer(lib).also { m ->
+                vlcPlayer = m
+                m.setEventListener { ev -> handler.post { onVlcEvent(ev, url) } }
+            }
+            exo?.stop()
+            pausePage()
+            web?.visibility = View.GONE
+            surface?.visibility = View.GONE
+            shutter?.visibility = View.VISIBLE
+            vlcLayout?.visibility = View.VISIBLE
+            if (!vlcAttached) { vlcLayout?.let { mp.attachViews(it, null, false, false) }; vlcAttached = true }
+            val media = org.videolan.libvlc.Media(lib, Uri.parse(url))
+            // The same headers as the app's own player sends.
+            if (jatra) media.addOption(":http-referrer=http://jatrapala.com/")
+            media.addOption(":http-user-agent=" + browserAgent())
+            media.addOption(":network-caching=1500")
+            mp.media = media
+            media.release()
+            vlcOn = true
+            nativeOn = true
+            vlcPicture = false
+            vlcState = "loading"
+            vlcError = ""
+            pageShown = false
+            selectedAt = SystemClock.uptimeMillis()
+            playedOnce = false
+            mp.play()
+            android.util.Log.i("ISPTV-LIFE", "VLC: $url")
+        } catch (e: Throwable) {
+            android.util.Log.w("ISPTV-LIFE", "VLC could not start", e)
+            vlcFailed("VLC চালু হয়নি: ${e.javaClass.simpleName}")
+            return
+        }
+        // No picture from VLC either within 15 seconds: the usual way on (another link, the page …).
+        handler.postDelayed({
+            if (check == pictureCheck && vlcOn && !vlcPicture && decoderTestGen == 0 && !isFinishing && !isDestroyed)
+                vlcFailed("VLC-তেও ছবি আসেনি")
+        }, 15_000)
+    }
+
+    private fun onVlcEvent(ev: org.videolan.libvlc.MediaPlayer.Event, url: String) {
+        if (!vlcOn || isFinishing || isDestroyed) return
+        when (ev.type) {
+            org.videolan.libvlc.MediaPlayer.Event.Vout -> if (ev.voutCount > 0 && !vlcPicture) {
+                vlcPicture = true
+                if (vlcFirstPictureAt == 0L) vlcFirstPictureAt = SystemClock.uptimeMillis()
+                shutter?.visibility = View.GONE
+                if (decoderTestGen == 0) rememberVlc(url)
+            }
+            org.videolan.libvlc.MediaPlayer.Event.Playing -> { vlcState = "playing"; playedOnce = true }
+            org.videolan.libvlc.MediaPlayer.Event.Buffering ->
+                vlcState = if (ev.buffering >= 100f) "playing" else if (playedOnce) "buffering" else "loading"
+            org.videolan.libvlc.MediaPlayer.Event.EncounteredError -> {
+                vlcError = "VLC ত্রুটি"
+                if (decoderTestGen == 0) vlcFailed("VLC স্ট্রিম চালাতে পারেনি")
+            }
+            org.videolan.libvlc.MediaPlayer.Event.EndReached -> vlcState = "loading"
+        }
+    }
+
+    private fun stopVlc() {
+        if (!vlcOn) return
+        vlcOn = false
+        try { vlcPlayer?.stop() } catch (e: Throwable) { }
+        vlcLayout?.visibility = View.GONE
+        surface?.visibility = View.VISIBLE
+    }
+
+    private fun vlcFailed(why: String) {
+        val stream = streamNow
+        stopVlc()
+        if (stream.isNotEmpty()) forgetVlc(stream)
+        lastPictureProblem = why
+        pictureFallback(why, videoCodecs)
     }
 
     // ---- Decoder test (🔬): the same stream with the device's decoders, its software decoders first, and
-    // the app's FFmpeg, 45 seconds each; what each drew is written down so it can be sent to the developer.
+    // VLC, 45 seconds each; what each drew is written down so it can be sent to the developer.
     private var decoderTestGen = 0
     // Ever-rising number for each test: a stopped test's timers never match a new one (in 2.48 a stop and a
     // new start both used 1, so old timers wrote extra lines into the new result).
@@ -1680,13 +1791,29 @@ class LiveServerActivity : Activity() {
 
     private fun decoderTestStep(step: Int, gen: Int, url: String) {
         if (gen != decoderTestGen || isFinishing || isDestroyed) return
-        val modes = listOf(Triple("ডিভাইসের ডিকোডার", false, false), Triple("সফটওয়্যার ডিকোডার আগে", true, false), Triple("অ্যাপের FFmpeg", false, true))
+        val modes = listOf(Triple("ডিভাইসের ডিকোডার", false, false), Triple("সফটওয়্যার ডিকোডার আগে", true, false), Triple("VLC", false, true))
         if (step >= modes.size) { finishDecoderTest(url); return }
         val (label, software, ffmpeg) = modes[step]
         notice("ডিকোডার পরীক্ষা ${step + 1}/3: $label (৪৫ সেকেন্ড)…", 45_000)
-        restartPlayer(software, ffmpeg)
-        playStream(url, keepDecoder = true)
         val started = SystemClock.uptimeMillis()
+        if (ffmpeg) {
+            // VLC step: its own counts (decoded, shown, lost pictures).
+            vlcFirstPictureAt = 0L
+            playVlc(url)
+            handler.postDelayed({
+                if (gen != decoderTestGen) return@postDelayed
+                val st = try { vlcPlayer?.media?.stats } catch (e: Throwable) { null }
+                decoderTestLines.add("${step + 1}. $label: " + (if (st == null) "তথ্য পাওয়া যায়নি" else
+                    "ডিকোড ${st.decodedVideo}, দেখানো ${st.displayedPictures}, হারানো ${st.lostPictures}") +
+                    " • প্রথম ছবি " + (if (vlcFirstPictureAt == 0L) "আসেনি" else "${(vlcFirstPictureAt - started) / 100 / 10.0} সে") +
+                    (if (vlcError.isNotEmpty()) " • ত্রুটি $vlcError" else ""))
+                stopVlc()
+                decoderTestStep(step + 1, gen, url)
+            }, 45_000)
+            return
+        }
+        restartPlayer(software, false)
+        playStream(url, keepDecoder = true)
         var firstFrameAt = 0L
         var bufferings = 0
         var error = ""
@@ -1724,7 +1851,8 @@ class LiveServerActivity : Activity() {
                 .setPrimaryClip(android.content.ClipData.newPlainText("ISP TV decoder test", text))
         } catch (e: Exception) { }
         // Back to normal playing (Jatrapala: its page is read again for a fresh stream address).
-        restartPlayer(false, needsFfmpeg(url))
+        stopVlc()
+        restartPlayer(false)
         currentUrl()?.let { playUrl(it) }
         android.app.AlertDialog.Builder(this)
             .setTitle("ডিকোডার পরীক্ষার ফল (কপি হয়ে গেছে)")
@@ -1742,22 +1870,10 @@ class LiveServerActivity : Activity() {
             if (jatra) http.setDefaultRequestProperties(mapOf("Referer" to "http://jatrapala.com/"))
             httpFactory = http
             // The device's own decoders first; FFmpeg only for sound formats the device cannot play.
-            // ffmpegVideo: the picture decoded by FFmpeg in the app instead of the device's decoder. Used for
-            // streams the device's decoders take but draw nothing for (interlaced 1080i/576i sports and
-            // foreign channels on some phones: Star Sports, Sony Ten, Colors HD, Nat Geo … "ফ্রেম 0").
-            val renderers = (if (ffmpegVideo) object : DefaultRenderersFactory(this) {
-                override fun buildVideoRenderers(
-                    context: android.content.Context, extensionRendererMode: Int,
-                    mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
-                    enableDecoderFallback: Boolean, eventHandler: android.os.Handler,
-                    eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
-                    allowedVideoJoiningTimeMs: Long, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
-                ) {
-                    out.add(androidx.media3.decoder.ffmpeg.ExperimentalFfmpegVideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener, 50))
-                    super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
-                        eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
-                }
-            } else DefaultRenderersFactory(this))
+            // (2.43.9–2.49 put Media3's ExperimentalFfmpegVideoRenderer here for pictures the device cannot
+            // draw. It never worked: in Media3 it is an unfinished stub that turns every format down, and the
+            // jellyfin FFmpeg library has no video decoding. 2.50 uses VLC for those streams: playVlc().)
+            val renderers = DefaultRenderersFactory(this)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 // If the first video decoder cannot start (common on TV boxes), the next one is tried.
                 .setEnableDecoderFallback(true)
@@ -1768,7 +1884,7 @@ class LiveServerActivity : Activity() {
                     .sortedBy { it.hardwareAccelerated }
             }
             softwareDecoders = softwareFirst
-            ffmpegDecoding = ffmpegVideo
+            ffmpegDecoding = false
             // Only picture versions this device can really decode are chosen. Before, the player could pick a
             // version the TV box cannot decode (sound but no picture) even when a lighter, playable one existed.
             val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(this).apply {
@@ -2192,6 +2308,7 @@ class LiveServerActivity : Activity() {
     }
 
     private fun showPage(url: String) {
+        stopVlc()
         pageUrl = url
         nativeOn = false
         pageShown = true
@@ -2213,8 +2330,9 @@ class LiveServerActivity : Activity() {
         // keepDecoder: the player was just set up on purpose (the FFmpeg retry, the decoder test) and stays so.
         // Before 2.48 the FFmpeg retry was undone right here, so FFmpeg was never really tried.
         streamNow = url
-        val wantFfmpeg = needsFfmpeg(url)
-        if (!keepDecoder && exo != null && wantFfmpeg != ffmpegDecoding) restartPlayer(false, wantFfmpeg)
+        // A stream that drew its picture only in VLC before goes to VLC at once.
+        if (!keepDecoder && needsVlc(url)) { playVlc(url); return }
+        stopVlc()
         pictureCheck++
         val check = pictureCheck
         // Not one frame drawn 12 seconds after start, whatever the player says (a decoder that draws
@@ -2225,7 +2343,6 @@ class LiveServerActivity : Activity() {
             if (decoderTestGen > 0) return@postDelayed
             if (check == pictureCheck && !isFinishing && !isDestroyed && nativeOn && p.playWhenReady && hasVideoTrack && frames == 0)
                 noPicture(videoCodecs, check)
-            else if (check == pictureCheck && ffmpegDecoding && frames > 0) rememberFfmpeg(url)
         }, 12_000)
         hasVideoTrack = false
         videoCodecs = ""
@@ -2252,6 +2369,7 @@ class LiveServerActivity : Activity() {
     }
 
     private fun playInPage(url: String) {
+        stopVlc()
         nativeOn = false
         pageShown = false
         exo?.stop()
@@ -2277,6 +2395,7 @@ class LiveServerActivity : Activity() {
     }
 
     private fun nativeStatus(): String {
+        if (vlcOn) return vlcState
         val player = exo ?: return "loading"
         return when (player.playbackState) {
             Player.STATE_READY -> if (player.playWhenReady) "playing" else "paused"
@@ -2490,6 +2609,9 @@ class LiveServerActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         exo?.release()
         exo = null
+        try { vlcPlayer?.detachViews(); vlcPlayer?.release(); vlcLib?.release() } catch (e: Throwable) { }
+        vlcPlayer = null
+        vlcLib = null
         try { loudness?.release() } catch (e: Exception) { }
         loudness = null
         setScreenBrightness(-1)
