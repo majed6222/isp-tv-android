@@ -1246,7 +1246,7 @@ class MainActivity : Activity() {
 
     private fun showAbout() {
         AlertDialog.Builder(this)
-            .setTitle("ISP TV 2.44")
+            .setTitle("ISP TV ${BuildConfigVersion.name}")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
                 "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
@@ -1300,6 +1300,7 @@ class MainActivity : Activity() {
             mine -> R.drawable.ic_plus
             item.key == "rescan" -> R.drawable.ic_refresh
             item.key == "report" -> R.drawable.ic_info_circle
+            item.key == "network" -> R.drawable.ic_wifi
             item.key.startsWith("http") -> R.drawable.ic_router
             else -> R.drawable.ic_list_details
         }
@@ -1616,6 +1617,7 @@ class MainActivity : Activity() {
                 plus -> R.drawable.ic_plus
                 key == "rescan" -> R.drawable.ic_refresh
                 key == "report" -> R.drawable.ic_info_circle
+                key == "network" -> R.drawable.ic_wifi
                 key.startsWith("http") -> R.drawable.ic_router
                 else -> R.drawable.ic_list_details
             },
@@ -1827,6 +1829,10 @@ class MainActivity : Activity() {
         items.add(Entry("লিংক যোগ করুন", "নিজের M3U প্লেলিস্ট", "mine") { if (hasTouch) askPlaylist(null) else showQrAdd() })
         if (canScan) items.add(Entry("আবার স্ক্যান", "সার্ভার খুঁজুন", "rescan") { startLiveScan(true) })
         if (canScan) items.add(Entry("বিবরণ", "স্ক্যানের ফল", "report") { showScanReport() })
+        // The devices on this home network, Fing-style (names, kinds, open ports).
+        items.add(Entry("নেটওয়ার্ক ডিভাইস", "বাসার নেটওয়ার্কে কে কে আছে", "network") {
+            startActivity(Intent(this, NetworkActivity::class.java))
+        })
 
         val grid = phoneGrid
         if (grid != null) {
