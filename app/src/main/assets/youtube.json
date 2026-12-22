@@ -79,7 +79,7 @@
   {"group": "English News", "name": "TRT World", "url": "https://www.youtube.com/live/inJSphFFhaw", "handle": "@trtworld", "channelId": "UC7fWeaHhqgM4Ry-RMpM2YYw", "country": "TR", "lang": "", "verified": "2026-12-22"},
   {"group": "English News", "name": "NHK World Japan", "url": "https://www.youtube.com/live/IimtbuqYIE8", "handle": "@NHKWORLDJAPAN", "channelId": "UCSPEjw8F2nQDtmUKPFNF7_A", "country": "JP", "lang": "", "verified": "2026-12-22"},
   {"group": "English News", "name": "CNA", "url": "https://www.youtube.com/live/-PWMxjBgr0k", "handle": "@channelnewsasia", "channelId": "UC83jt4dlz1Gjl58fzQrrKZg", "country": "SG", "lang": "", "verified": "2026-12-22"},
-  {"group": "English News", "name": "CBS News", "url": "", "handle": "@CBSNews", "channelId": "UC8p1vwvWtl6T73JiExfWs1g", "country": "US", "lang": "", "verified": "2026-12-22", "offSince": "2026-12-22"},
+  {"group": "English News", "name": "CBS News", "url": "https://www.youtube.com/live/X4_25yrgNq8", "handle": "@CBSNews", "channelId": "UC8p1vwvWtl6T73JiExfWs1g", "country": "US", "lang": "", "verified": "2026-12-22", "matchConfidence": "low"},
   {"group": "English News", "name": "ABC News", "url": "https://www.youtube.com/live/KQhNZQ_Uag8", "handle": "@ABCNews", "channelId": "UCBi2mrWuNuyYy4gbM6fU18Q", "country": "US", "lang": "", "verified": "2026-12-22"},
   {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/k0GEj6r44RI", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg", "country": "", "lang": "", "verified": "2026-12-22"},
   {"group": "English News", "name": "Euronews", "url": "https://www.youtube.com/live/pykpO5kQJ98", "handle": "@euronews", "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q", "country": "GB", "lang": "", "verified": "2026-12-22"},
