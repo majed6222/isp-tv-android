@@ -52,13 +52,24 @@ class StreamParserTest {
         assertEquals(0f, StreamParser.nameMatch("Zee Bangla", "http://h:8083/StarJalsha/index.m3u8"))
     }
 
-    /** Real pages saved with tools/jatra_fixture.sh (real-<slug>.html): a stream matching the page is found. */
+    /**
+     * Real pages saved with tools/jatra_fixture.sh (real-<slug>.html, 8 pages saved on 22 Dec 2026 from a Bangladesh
+     * network; the stream tokens are replaced by "TEST"): the page's own stream is found and its name matches.
+     */
+    @Test fun realPagesArePresent() {
+        val dir = File(javaClass.getResource("/jatra/README.md")!!.toURI()).parentFile
+        assertTrue(dir.listFiles { x -> x.name.startsWith("real-") }.orEmpty().size >= 8)
+    }
+
     @Test fun realSavedPagesIfAny() {
         val dir = javaClass.getResource("/jatra/README.md")?.let { File(it.toURI()).parentFile } ?: return
         for (f in dir.listFiles { x -> x.name.startsWith("real-") && x.name.endsWith(".html") }.orEmpty()) {
             val slug = f.name.removePrefix("real-").removeSuffix(".html")
             val c = StreamParser.best(f.readText(), "http://jatrapala.com/live-tv/$slug.html")
             assertTrue("no stream in ${f.name}", c != null)
+            assertTrue("${f.name}: ${c!!.url}", c.url.startsWith("http://jatrapala.com:8083/") && c.url.contains("/index.m3u8"))
+            assertEquals("${f.name}: ${c.url}", "config", c.method)
+            assertEquals("${f.name}: ${c.url}", 1f, c.nameMatch)
         }
     }
 }
