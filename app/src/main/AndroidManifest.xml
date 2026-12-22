@@ -37,6 +37,10 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <activity
+            android:name=".NetworkActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false" />
+        <activity
             android:name=".RadioActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:exported="false" />
