@@ -40,7 +40,10 @@ android {
             isMinifyEnabled = false
             // Phones and TV boxes are ARM: the release APK carries only ARM native code (VLC is large).
             // Debug builds keep every kind, for the x86 emulators of the stress test.
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            // -PonlyAbi=arm64-v8a (or armeabi-v7a) builds the smaller APK for one kind of device; the release
+            // workflow makes both and the two-kind APK, and the updater picks the one that fits the device.
+            val onlyAbi = project.findProperty("onlyAbi") as String?
+            ndk { abiFilters += if (onlyAbi != null) listOf(onlyAbi) else listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
 

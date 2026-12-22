@@ -316,7 +316,11 @@ object LiveScanner {
             (if (publicBlocks.isNotEmpty()) ", ISP-র ব্লক ${publicBlocks.joinToString(", ") { "$it.x" }}" else "") +
             " • ${targets.size + publicTargets.size} ঠিকানা দেখা হয়েছে • ${open.size}টি ওয়েব সার্ভার খোলা" +
             " • পোর্ট-চেষ্টা ${knocksDone.get()}/$planned (থ্রেড $threads" + (if (planned > maxKnocks) ", সীমা $maxKnocks" else "") + ")" +
-            (if (knockTimeUp) " • সময় শেষ হওয়ায় কিছু বাকি থেকে গেছে" else "")
+            (if (knockTimeUp) " • সময় শেষ হওয়ায় কিছু বাকি থেকে গেছে" else "") +
+            // Port by port: how many open web servers each port gave (shows which ports are worth scanning).
+            open.groupingBy { a -> try { java.net.URL(a).port.let { if (it < 0) 80 else it } } catch (e: Exception) { 0 } }.eachCount()
+                .entries.sortedByDescending { it.value }.joinToString(", ", prefix = "\nপোর্ট অনুযায়ী খোলা: ") { "${it.key}→${it.value}" }
+                .takeIf { open.isNotEmpty() }.orEmpty()
         return open.filter { hostOf(it) !in hiddenHosts }.map { Candidate(it, "লোকাল সার্ভার ${hostOf(it)}") }
     }
 

@@ -247,6 +247,10 @@ class LiveServerActivity : Activity() {
         jatra = intent.getBooleanExtra("jatra", false)
         sections = intent.getBooleanExtra("sections", false)
         allMode = intent.getBooleanExtra("all", false)
+        // Test builds only: every stream goes to VLC, so the automatic test can check VLC's start, picture and
+        // quick channel changes (VLC is otherwise used only after "no picture", which the emulator rarely has).
+        forceVlc = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            intent.getBooleanExtra("forceVlc", false)
         if (allMode) sections = true
         favorites.addAll(prefs.getString("fav_urls", "").orEmpty().split("\n").filter { it.isNotBlank() })
         hidden.addAll(prefs.getString("hidden_urls", "").orEmpty().split("\n").filter { it.isNotBlank() })
@@ -430,6 +434,7 @@ class LiveServerActivity : Activity() {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             settings.allowFileAccess = false
+            WebSafety.harden(this)
         }
         // Page players need a chrome client (without it many web video players only spin on a TV box).
         player.webChromeClient = object : android.webkit.WebChromeClient() {
@@ -437,6 +442,8 @@ class LiveServerActivity : Activity() {
                 android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
         }
         player.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean =
+                WebSafety.blocked(request?.url?.toString())
             // Jatrapala pages that the app could not read: the page's own player asks for its stream here.
             // That address is taken and played by the TV's own player instead (a TV box's web view often
             // plays the sound but not the picture). Locked (DRM) streams are not touched.
@@ -1572,7 +1579,18 @@ class LiveServerActivity : Activity() {
         play((index + direction + channels.size) % channels.size)
     }
 
+    /** The frames the app's own player drew and dropped for the channel that is ending, into the 7-day counts. */
+    private fun notePlayerFrames() {
+        if (decoderTestGen != 0 || vlcOn) return
+        exo?.videoDecoderCounters?.let {
+            it.ensureUpdated()
+            if (it.renderedOutputBufferCount > 0)
+                PlaybackHealth.add(prefs, "exoFrames" to it.renderedOutputBufferCount.toLong(), "exoDropped" to it.droppedBufferCount.toLong())
+        }
+    }
+
     private fun play(position: Int) {
+        notePlayerFrames()
         val channel = channels.getOrNull(position) ?: return
         // Another channel stops a decoder test that is running.
         decoderTestGen = 0
@@ -1609,6 +1627,7 @@ class LiveServerActivity : Activity() {
             (if (softwareDecoders) " (সফটওয়্যার)" else "")
         android.util.Log.w("ISPTV-LIFE", "no picture: $detail")
         android.util.Log.i("ISPTV-PLAY", "no-picture")
+        PlaybackHealth.add(prefs, "noPicture" to 1L)
         lastPictureProblem = detail
         val name = channels.getOrNull(index)?.name.orEmpty()
         val url = currentUrl()
@@ -1696,6 +1715,7 @@ class LiveServerActivity : Activity() {
     // "Vout" only says VLC made its video output; a picture counts as shown once VLC's own count of displayed
     // pictures is above 0 (checked every half second after Vout).
     private var vlcVout = false
+    private var forceVlc = false
 
     /** VLC's counts for the playing media; the media reference is released after reading. */
     private fun vlcStats(): org.videolan.libvlc.interfaces.IMedia.Stats? = try {
@@ -1744,6 +1764,7 @@ class LiveServerActivity : Activity() {
             playedOnce = false
             mp.play()
             android.util.Log.i("ISPTV-LIFE", "VLC: $url")
+            if (decoderTestGen == 0) PlaybackHealth.add(prefs, "vlcStarts" to 1L)
         } catch (e: Throwable) {
             android.util.Log.w("ISPTV-LIFE", "VLC could not start", e)
             vlcFailed("VLC চালু হয়নি: ${e.javaClass.simpleName}")
@@ -1785,6 +1806,7 @@ class LiveServerActivity : Activity() {
                     if (vlcFirstPictureAt == 0L) vlcFirstPictureAt = SystemClock.uptimeMillis()
                     shutter?.visibility = View.GONE
                     android.util.Log.i("ISPTV-PLAY", "vlc-first-picture $shown")
+                    if (decoderTestGen == 0) PlaybackHealth.add(prefs, "vlcFirst" to 1L)
                     if (decoderTestGen == 0 && url == vlcUrl) rememberVlc(url)
                 } else handler.postDelayed(this, 500)
             }
@@ -1793,6 +1815,7 @@ class LiveServerActivity : Activity() {
 
     private fun stopVlc() {
         if (!vlcOn) return
+        if (decoderTestGen == 0) vlcStats()?.let { PlaybackHealth.add(prefs, "vlcShown" to it.displayedPictures.toLong(), "vlcLost" to it.lostPictures.toLong()) }
         vlcOn = false
         vlcGen++
         try { vlcPlayer?.stop() } catch (e: Throwable) { }
@@ -1963,6 +1986,7 @@ class LiveServerActivity : Activity() {
                     shutter?.visibility = View.GONE
                     // For the stress test's playback count (tag ISPTV-PLAY).
                     android.util.Log.i("ISPTV-PLAY", "first-frame ${SystemClock.uptimeMillis() - selectedAt}")
+                    PlaybackHealth.add(prefs, "first" to 1L, "firstMs" to (SystemClock.uptimeMillis() - selectedAt))
                 }
 
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -2387,9 +2411,10 @@ class LiveServerActivity : Activity() {
         // Before 2.48 the FFmpeg retry was undone right here, so FFmpeg was never really tried.
         streamNow = url
         // A stream that drew its picture only in VLC before goes to VLC at once.
-        if (!keepDecoder && needsVlc(url)) { playVlc(url); return }
+        if (!keepDecoder && (needsVlc(url) || forceVlc)) { playVlc(url); return }
         stopVlc()
         android.util.Log.i("ISPTV-PLAY", "start")
+        PlaybackHealth.add(prefs, "starts" to 1L)
         pictureCheck++
         val check = pictureCheck
         // Not one frame drawn 12 seconds after start, whatever the player says (a decoder that draws
@@ -2591,6 +2616,12 @@ class LiveServerActivity : Activity() {
                 return true
             }
         }
+        // A remote's channel keys change the channel even while the list is open (on a phone the list is
+        // always shown, so this is also how the automatic test changes channels there).
+        if (listOpen && (event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP || event.keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN)) {
+            if (pressed) step(if (event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
+            return true
+        }
         if (listOpen) return super.dispatchKeyEvent(event)
         return when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> {
@@ -2664,6 +2695,7 @@ class LiveServerActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        try { notePlayerFrames(); stopVlc() } catch (e: Throwable) { }
         exo?.release()
         exo = null
         try { vlcPlayer?.detachViews(); vlcPlayer?.release(); vlcLib?.release() } catch (e: Throwable) { }

@@ -90,6 +90,13 @@ object Updater {
             if (info != null) {
                 version = info.optString("version")
                 apk = info.optString("apk").takeIf { it.endsWith(".apk") }
+                // From 2.50.2 there is also one APK per kind of processor (about half the size); the first kind
+                // the device runs is used, else the APK with both.
+                val perAbi = info.optJSONObject("apks")
+                if (perAbi != null) for (abi in android.os.Build.SUPPORTED_ABIS) {
+                    val url = perAbi.optString(abi)
+                    if (url.endsWith(".apk")) { apk = url; break }
+                }
             } else {
                 val release = try { JSONObject(LiveScanner.download(LATEST) ?: "") } catch (e: Exception) { null }
                 version = release?.optString("tag_name").orEmpty().removePrefix("v")

@@ -1993,8 +1993,9 @@ class MainActivity : Activity() {
         val dash = prefs.getString("scan_dash_$net", null)
         val hist = prefs.getString("scan_hist_$net", null)
         val detail = fresh.ifEmpty { prefs.getString(key, null) }
-        val text = listOfNotNull(dash, hist?.let { "আগের স্ক্যানগুলো:\n$it" }, detail?.let { "সার্ভারগুলো:\n$it" })
-            .joinToString("\n\n").ifEmpty { "এই নেটওয়ার্কে এখনো স্ক্যান হয়নি। \"আবার স্ক্যান\" চাপুন, স্ক্যান শেষ হলে আবার খুলুন।" }
+        val text = (listOfNotNull(dash, hist?.let { "আগের স্ক্যানগুলো:\n$it" }, detail?.let { "সার্ভারগুলো:\n$it" })
+            .joinToString("\n\n").ifEmpty { "এই নেটওয়ার্কে এখনো স্ক্যান হয়নি। \"আবার স্ক্যান\" চাপুন, স্ক্যান শেষ হলে আবার খুলুন।" }) +
+            "\n\n" + PlaybackHealth.report(prefs)
         AlertDialog.Builder(this)
             .setTitle("স্ক্যান ড্যাশবোর্ড")
             .setMessage(text)
@@ -2284,6 +2285,7 @@ class MainActivity : Activity() {
             loadWithOverviewMode = true
             useWideViewPort = true
             allowFileAccess = false
+            WebSafety.harden(web)
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
@@ -2305,6 +2307,8 @@ class MainActivity : Activity() {
             }
         }
         web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean =
+                WebSafety.blocked(request?.url?.toString())
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (url == "about:blank") return
                 loadFailed = false
