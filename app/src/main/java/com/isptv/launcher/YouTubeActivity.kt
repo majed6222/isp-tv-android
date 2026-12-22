@@ -36,7 +36,8 @@ import kotlin.concurrent.thread
 class YouTubeActivity : Activity() {
 
     private class Channel(val group: String, val name: String, val videoId: String,
-                          val country: String = "", val lang: String = "", val verified: String = "")
+                          val country: String = "", val lang: String = "", val verified: String = "",
+                          val matchLow: Boolean = false)
 
     private val langNames = mapOf("bn" to "বাংলা", "hi" to "হিন্দি", "en" to "ইংরেজি", "ur" to "উর্দু", "ar" to "আরবি", "ta" to "তামিল", "te" to "তেলুগু")
 
@@ -57,6 +58,8 @@ class YouTubeActivity : Activity() {
                 else -> "যাচাই $days দিন আগে (পুরনো)"
             })
         }
+        // A new live stream found automatically whose title did not show it is the channel's main broadcast.
+        if (c.matchLow) parts.add("নতুন লাইভ, মূল সম্প্রচার কিনা নিশ্চিত না")
         return parts.joinToString(" • ")
     }
 
@@ -156,6 +159,7 @@ class YouTubeActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
+            WebSafety.harden(this)
         }
         player.webViewClient = object : WebViewClient() {
             // Links in the player, such as "Watch on YouTube", open outside the app.
@@ -273,7 +277,8 @@ class YouTubeActivity : Activity() {
             val item = array.getJSONObject(i)
             val id = pattern.find(item.getString("url"))?.groupValues?.get(1)
             if (id == null) null else Channel(item.optString("group"), item.getString("name"), id,
-                item.optString("country"), item.optString("lang"), item.optString("verified"))
+                item.optString("country"), item.optString("lang"), item.optString("verified"),
+                item.optString("matchConfidence") == "low")
         }
     } catch (e: Exception) {
         emptyList()

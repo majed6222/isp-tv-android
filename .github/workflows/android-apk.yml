@@ -44,6 +44,20 @@ jobs:
           KEYSTORE_FILE: ${{ runner.temp }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: gradle :app:assembleRelease
+      - name: Build the one-processor APKs (smaller; the updater picks the one that fits)
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk /tmp/universal.apk
+          gradle :app:assembleRelease -PonlyAbi=arm64-v8a
+          cp app/build/outputs/apk/release/app-release.apk /tmp/arm64.apk
+          gradle :app:assembleRelease -PonlyAbi=armeabi-v7a
+          cp app/build/outputs/apk/release/app-release.apk /tmp/armv7.apk
+          cp /tmp/universal.apk app/build/outputs/apk/release/app-release.apk
+          for f in /tmp/universal.apk /tmp/arm64.apk /tmp/armv7.apk; do
+            echo "$f $(stat -c%s $f) bytes: $(unzip -l $f | grep -oE 'lib/[^/]+/' | sort -u | tr '\n' ' ')"
+          done
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -56,16 +70,20 @@ jobs:
         run: |
           VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           CODE=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)
-          cp app/build/outputs/apk/release/app-release.apk "ISP-TV-$VERSION.apk"
+          cp /tmp/universal.apk "ISP-TV-$VERSION.apk"
+          cp /tmp/arm64.apk "ISP-TV-$VERSION-arm64.apk"
+          cp /tmp/armv7.apk "ISP-TV-$VERSION-armv7.apk"
+          FILES="ISP-TV-$VERSION.apk ISP-TV-$VERSION-arm64.apk ISP-TV-$VERSION-armv7.apk"
           if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release upload "v$VERSION" "ISP-TV-$VERSION.apk" --clobber
+            gh release upload "v$VERSION" $FILES --clobber
           else
-            gh release create "v$VERSION" "ISP-TV-$VERSION.apk" --title "ISP TV $VERSION" --notes "versionCode $CODE" --latest
+            gh release create "v$VERSION" $FILES --title "ISP TV $VERSION" --notes "versionCode $CODE. ISP-TV-$VERSION.apk works on every phone and TV box; -arm64 is for 64-bit devices, -armv7 for 32-bit ones (smaller downloads)." --latest
           fi
           # The file the app reads to learn of a new version (see Updater.kt), on its own branch.
           mkdir -p /tmp/update && cd /tmp/update
-          printf '{"version":"%s","code":%s,"apk":"https://github.com/%s/releases/download/v%s/ISP-TV-%s.apk"}\n' \
-            "$VERSION" "$CODE" "$GITHUB_REPOSITORY" "$VERSION" "$VERSION" > update.json
+          BASE="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+          printf '{"version":"%s","code":%s,"apk":"%s/ISP-TV-%s.apk","apks":{"arm64-v8a":"%s/ISP-TV-%s-arm64.apk","armeabi-v7a":"%s/ISP-TV-%s-armv7.apk"}}\n' \
+            "$VERSION" "$CODE" "$BASE" "$VERSION" "$BASE" "$VERSION" "$BASE" "$VERSION" > update.json
           git init -q && git add update.json
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Version $VERSION"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:update

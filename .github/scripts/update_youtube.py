@@ -129,12 +129,28 @@ def fill_country(entries, call, log):
             entry['lang'] = (snippet.get('defaultLanguage') or '').split('-')[0]
 
 
+def confidence(entry, snippet):
+    """How sure it is that a new live stream is the channel's main broadcast (its channel is already checked).
+
+    "high": the title has the entry's own "match" words, a main-stream word (24/7, live TV, …) or the channel's
+    name; "low": only the channel matches (it may be a show, a match or a clip stream of the same channel).
+    """
+    title = snippet.get('title', '').lower()
+    name_words = [w for w in re.split(r'[^a-z0-9]+', entry.get('name', '').lower()) if len(w) > 2 and w not in ('live', 'news')]
+    wanted = entry.get('match', '').lower()
+    if (wanted and wanted in title) or any(word in title for word in MAIN_STREAM) or \
+            (name_words and all(w in title for w in name_words)):
+        return 'high'
+    return 'low'
+
+
 def set_link(entry, chosen, log, how):
     entry['url'] = 'https://www.youtube.com/live/' + chosen['id']
     mark_live(entry)
     snippet = chosen['snippet']
+    entry['matchConfidence'] = confidence(entry, snippet)
     log.append(f"{entry['name']}: new link {entry['url']} ({how}) | channel: {snippet.get('channelTitle', '?')}"
-               f" | title: {snippet.get('title', '?')}")
+               f" | title: {snippet.get('title', '?')} | match: {entry['matchConfidence']}")
 
 
 CANONICAL = re.compile(r'<link rel="canonical" href="https://www\.youtube\.com/watch\?v=([A-Za-z0-9_-]{11})"')
