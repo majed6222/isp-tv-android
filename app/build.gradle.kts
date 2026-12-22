@@ -11,8 +11,14 @@ android {
         applicationId = "com.isptv.launcher"
         minSdk = 23
         targetSdk = 35
-        versionCode = 78
-        versionName = "2.50"
+        versionCode = 79
+        versionName = "2.50.1"
+    }
+
+    // Native libraries are kept compressed in the APK (VLC's are about 40 MB each uncompressed: 2.50's APK was
+    // 92 MB). Android unpacks them at install, which takes some more space on the device but halves the download.
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
 
     signingConfigs {
