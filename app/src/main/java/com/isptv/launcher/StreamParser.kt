@@ -68,8 +68,26 @@ object StreamParser {
         val path = norm(try { URL(url).path } catch (e: Exception) { url })
         val words = name.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() && it !in NOISE }
         if (words.isEmpty() || path.isEmpty()) return 0f
-        if (path.contains(words.joinToString(""))) return 1f
-        return words.count { path.contains(it) }.toFloat() / words.size
+        if (within(path, words.joinToString(""))) return 1f
+        return words.count { within(path, it) }.toFloat() / words.size
+    }
+
+    /**
+     * part inside text, but a number is never read as part of a longer number: "starsports1" is not in
+     * "starsports10hd" (Star Sports 1 is not Star Sports 10), and "1" is not in "10".
+     */
+    private fun within(text: String, part: String): Boolean {
+        var from = 0
+        while (true) {
+            val at = text.indexOf(part, from)
+            if (at < 0) return false
+            val before = text.getOrNull(at - 1)
+            val after = text.getOrNull(at + part.length)
+            val digitClash = (part.first().isDigit() && before?.isDigit() == true) ||
+                (part.last().isDigit() && after?.isDigit() == true)
+            if (!digitClash) return true
+            from = at + 1
+        }
     }
 
     private val NOISE = setOf("hd", "tv", "live", "channel", "html", "the", "sd", "fhd", "uhd")
