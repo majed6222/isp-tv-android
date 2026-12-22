@@ -93,6 +93,7 @@ class NetworkActivity : Activity() {
                 for (d in all) show(d)
                 val secs = (System.currentTimeMillis() - started) / 1000
                 status.text = "${all.size}টি ডিভাইস পাওয়া গেছে • $secs সেকেন্ড • ${own.substringBeforeLast('.')}.0/24"
+                android.util.Log.i("ISPTV-NET", "found ${all.size} devices in $secs s: " + all.joinToString(" | ") { "${it.ip} ${it.kind()} ${it.name()} ${it.ports.sorted()}" })
             }
         }
     }

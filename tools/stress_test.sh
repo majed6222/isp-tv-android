@@ -43,6 +43,14 @@ check() {
 # Watching one channel for 90 seconds.
 for i in 1 2 3; do sleep 30; check 0 "watching"; done
 shot 02-watched
+# Network devices screen (2.51): opened once, given 90 seconds, then the channel screen again.
+adb shell am start -n $PKG/.NetworkActivity >/dev/null 2>&1
+sleep 90
+shot network
+NETLINE=$(adb logcat -d -s ISPTV-NET:I | grep "found" | tail -1 | sed 's/.*ISPTV-NET[^:]*: //')
+if alive; then log "== $NAME: network screen: ${NETLINE:-no result line}"; else EXITS=$((EXITS+1)); log "!! network screen: the app process is gone"; adb shell am start -n $PKG/.MainActivity >/dev/null 2>&1; sleep 8; fi
+open_all; sleep 20
+
 # The phone's list is always open, where the arrow keys move in the list; its channel keys change the channel.
 UP=KEYCODE_DPAD_UP; DOWN=KEYCODE_DPAD_DOWN
 [ "$NAME" = "phone" ] && { UP=KEYCODE_CHANNEL_UP; DOWN=KEYCODE_CHANNEL_DOWN; }
