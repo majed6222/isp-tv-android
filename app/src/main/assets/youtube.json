@@ -64,7 +64,7 @@
   {"group": "বিনোদন", "name": "Channel Nine", "url": "", "channelId": "UC0ESiUN0fy6sS_zxO5jOP-g", "country": "BD", "lang": "", "verified": "2026-12-21", "offSince": "2026-12-21"},
   {"group": "বিনোদন", "name": "Bijoy TV", "url": "", "channelId": "UCaXcMdJaXNGlPMC1xlNWFdw", "country": "US", "lang": "en"},
   {"group": "বিনোদন", "name": "mytv", "url": "", "channelId": "UC9zgYOQB6zkleAQjW53DLeQ", "country": "BD", "lang": "", "verified": "2026-12-21", "offSince": "2026-12-21"},
-  {"group": "বিনোদন", "name": "Global TV", "url": "https://www.youtube.com/live/RWpvai5ZPso", "channelId": "UCCzlwMi5I8ievuVCikUoQIA", "country": "TZ", "lang": "sw", "verified": "2026-12-22"},
+  {"group": "বিনোদন", "name": "Global TV", "url": "", "channelId": "UCCzlwMi5I8ievuVCikUoQIA", "country": "TZ", "lang": "sw", "verified": "2026-12-22", "offSince": "2026-12-22"},
   {"group": "বিনোদন", "name": "Mohona TV", "url": "", "channelId": "UC9b_MnX3HN9ABYT89QqYMTw", "country": "BD", "lang": "bn"},
   {"group": "বিনোদন", "name": "Ananda TV", "url": "", "channelId": "UCjYHHBaJWbqFVBKzyq495QA", "country": "BD", "lang": "", "verified": "2026-12-21", "offSince": "2026-12-21"},
   {"group": "বিনোদন", "name": "Duronto TV", "url": "", "channelId": "UCFpAtv5HG8zFVTblY4liS5g", "country": "BD", "lang": "bn"},
@@ -83,5 +83,5 @@
   {"group": "English News", "name": "ABC News", "url": "https://www.youtube.com/live/KQhNZQ_Uag8", "handle": "@ABCNews", "channelId": "UCBi2mrWuNuyYy4gbM6fU18Q", "country": "US", "lang": "", "verified": "2026-12-22"},
   {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/_pHI24HBdMQ", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg", "country": "", "lang": "", "verified": "2026-12-22"},
   {"group": "English News", "name": "Euronews", "url": "https://www.youtube.com/live/pykpO5kQJ98", "handle": "@euronews", "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q", "country": "GB", "lang": "", "verified": "2026-12-22"},
-  {"group": "English News", "name": "Reuters", "url": "", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ", "country": "US", "lang": "", "verified": "2026-12-22", "offSince": "2026-12-22"}
+  {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/dDYzFCpywO8", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ", "country": "US", "lang": "", "verified": "2026-12-22"}
 ]
