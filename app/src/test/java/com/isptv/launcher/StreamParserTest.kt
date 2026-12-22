@@ -72,4 +72,11 @@ class StreamParserTest {
             assertEquals("${f.name}: ${c.url}", 1f, c.nameMatch)
         }
     }
+
+    @Test fun channelNumbersAreNotPrefixesOfLongerNumbers() {
+        assertEquals(1f, StreamParser.nameMatch("Star Sports 1", "http://h:8083/StarSports1HD/index.m3u8"))
+        assertTrue(StreamParser.nameMatch("Star Sports 1", "http://h:8083/StarSports10HD/index.m3u8") < 1f)
+        assertTrue(StreamParser.nameMatch("Sony Ten 1", "http://h:8083/SonyTen12/index.m3u8") < 1f)
+        assertEquals(1f, StreamParser.nameMatch("Sony Ten 2", "http://h:8083/SonyTen2/index.m3u8"))
+    }
 }

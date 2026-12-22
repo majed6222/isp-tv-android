@@ -1647,7 +1647,7 @@ class LiveServerActivity : Activity() {
     private fun videoLine(): String {
         if (!nativeOn) return if (pageShown) "\nভিডিও: ওয়েবসাইটের পেজ-প্লেয়ারে চলছে (অ্যাপের প্লেয়ারে নয়)" else ""
         if (vlcOn) {
-            val st = try { vlcPlayer?.media?.stats } catch (e: Throwable) { null }
+            val st = vlcStats()
             return "\nভিডিও: VLC প্লেয়ারে" + (if (vlcPicture) "" else " (ছবি এখনো আসেনি)") +
                 (if (st != null) " • ডিকোড ${st.decodedVideo}, দেখানো ${st.displayedPictures}, হারানো ${st.lostPictures}" else "") +
                 (if (lastPictureProblem.isNotEmpty()) "\nশেষ সমস্যা: $lastPictureProblem" else "")
@@ -1688,9 +1688,25 @@ class LiveServerActivity : Activity() {
     private var vlcTriedFor = ""
     private var vlcFirstPictureAt = 0L
     private var vlcError = ""
+    // The stream VLC plays now and a number raised at every VLC start. Until 2.50.1 the event listener kept the
+    // address of the first stream VLC ever played (it was made once), so a later stream's success could be saved
+    // under the wrong address; old timers and events are now dropped by the number.
+    private var vlcUrl = ""
+    private var vlcGen = 0
+    // "Vout" only says VLC made its video output; a picture counts as shown once VLC's own count of displayed
+    // pictures is above 0 (checked every half second after Vout).
+    private var vlcVout = false
+
+    /** VLC's counts for the playing media; the media reference is released after reading. */
+    private fun vlcStats(): org.videolan.libvlc.interfaces.IMedia.Stats? = try {
+        val m = vlcPlayer?.media
+        try { m?.stats } finally { m?.release() }
+    } catch (e: Throwable) { null }
 
     private fun playVlc(url: String) {
         streamNow = url
+        vlcUrl = url
+        val gen = ++vlcGen
         pictureCheck++
         val check = pictureCheck
         try {
@@ -1698,7 +1714,10 @@ class LiveServerActivity : Activity() {
                 .also { vlcLib = it }
             val mp = vlcPlayer ?: org.videolan.libvlc.MediaPlayer(lib).also { m ->
                 vlcPlayer = m
-                m.setEventListener { ev -> handler.post { onVlcEvent(ev, url) } }
+                m.setEventListener { ev ->
+                    val atGen = vlcGen
+                    handler.post { if (atGen == vlcGen) onVlcEvent(ev, vlcUrl, atGen) }
+                }
             }
             exo?.stop()
             pausePage()
@@ -1717,6 +1736,7 @@ class LiveServerActivity : Activity() {
             vlcOn = true
             nativeOn = true
             vlcPicture = false
+            vlcVout = false
             vlcState = "loading"
             vlcError = ""
             pageShown = false
@@ -1731,19 +1751,17 @@ class LiveServerActivity : Activity() {
         }
         // No picture from VLC either within 15 seconds: the usual way on (another link, the page …).
         handler.postDelayed({
-            if (check == pictureCheck && vlcOn && !vlcPicture && decoderTestGen == 0 && !isFinishing && !isDestroyed)
+            if (gen == vlcGen && check == pictureCheck && vlcOn && !vlcPicture && decoderTestGen == 0 && !isFinishing && !isDestroyed)
                 vlcFailed("VLC-তেও ছবি আসেনি")
         }, 15_000)
     }
 
-    private fun onVlcEvent(ev: org.videolan.libvlc.MediaPlayer.Event, url: String) {
+    private fun onVlcEvent(ev: org.videolan.libvlc.MediaPlayer.Event, url: String, gen: Int) {
         if (!vlcOn || isFinishing || isDestroyed) return
         when (ev.type) {
-            org.videolan.libvlc.MediaPlayer.Event.Vout -> if (ev.voutCount > 0 && !vlcPicture) {
-                vlcPicture = true
-                if (vlcFirstPictureAt == 0L) vlcFirstPictureAt = SystemClock.uptimeMillis()
-                shutter?.visibility = View.GONE
-                if (decoderTestGen == 0) rememberVlc(url)
+            org.videolan.libvlc.MediaPlayer.Event.Vout -> if (ev.voutCount > 0 && !vlcVout) {
+                vlcVout = true
+                watchVlcPictures(url, gen)
             }
             org.videolan.libvlc.MediaPlayer.Event.Playing -> { vlcState = "playing"; playedOnce = true }
             org.videolan.libvlc.MediaPlayer.Event.Buffering ->
@@ -1756,9 +1774,27 @@ class LiveServerActivity : Activity() {
         }
     }
 
+    /** After Vout: the picture counts as shown when VLC has displayed at least one; only then it is remembered. */
+    private fun watchVlcPictures(url: String, gen: Int) {
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                if (gen != vlcGen || !vlcOn || vlcPicture || isFinishing || isDestroyed) return
+                val shown = vlcStats()?.displayedPictures ?: 0
+                if (shown > 0) {
+                    vlcPicture = true
+                    if (vlcFirstPictureAt == 0L) vlcFirstPictureAt = SystemClock.uptimeMillis()
+                    shutter?.visibility = View.GONE
+                    android.util.Log.i("ISPTV-PLAY", "vlc-first-picture $shown")
+                    if (decoderTestGen == 0 && url == vlcUrl) rememberVlc(url)
+                } else handler.postDelayed(this, 500)
+            }
+        }, 300)
+    }
+
     private fun stopVlc() {
         if (!vlcOn) return
         vlcOn = false
+        vlcGen++
         try { vlcPlayer?.stop() } catch (e: Throwable) { }
         vlcLayout?.visibility = View.GONE
         surface?.visibility = View.VISIBLE
@@ -1813,7 +1849,7 @@ class LiveServerActivity : Activity() {
             playVlc(url)
             handler.postDelayed({
                 if (gen != decoderTestGen) return@postDelayed
-                val st = try { vlcPlayer?.media?.stats } catch (e: Throwable) { null }
+                val st = vlcStats()
                 decoderTestLines.add("${step + 1}. $label: " + (if (st == null) "তথ্য পাওয়া যায়নি" else
                     "ডিকোড ${st.decodedVideo}, দেখানো ${st.displayedPictures}, হারানো ${st.lostPictures}") +
                     " • প্রথম ছবি " + (if (vlcFirstPictureAt == 0L) "আসেনি" else "${(vlcFirstPictureAt - started) / 100 / 10.0} সে") +

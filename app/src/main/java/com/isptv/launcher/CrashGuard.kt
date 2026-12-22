@@ -70,6 +70,8 @@ object CrashGuard {
         }
     }
 
+    // One writer at a time: two threads failing together must not interleave or lose each other's lines.
+    @Synchronized
     private fun write(where: String, error: Throwable) {
         try {
             val text = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
