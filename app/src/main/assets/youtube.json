@@ -50,7 +50,7 @@
   {"group": "কলকাতা নিউজ", "name": "Calcutta News", "url": "https://www.youtube.com/live/jct0EvU-wt8", "channelId": "UCJ3I6MHOz5exARlTW_meOGQ", "country": "AM", "lang": "bn", "verified": "2026-12-23"},
   {"group": "কলকাতা নিউজ", "name": "Anandabazar Patrika", "url": "", "channelId": "UCESY9RzEDPsb9lRLMxAirwQ", "country": "IN", "lang": "", "verified": "2026-12-22", "offSince": "2026-12-22"},
   {"group": "স্পোর্টস", "name": "Sports Central", "url": "https://www.youtube.com/live/Pz8YSvhGrJ8", "channelId": "UC-fzWbU1zavz77kP1gPPdSg", "country": "US", "lang": "", "verified": "2026-12-23"},
-  {"group": "স্পোর্টস", "name": "T Sports", "url": "https://www.youtube.com/live/z4gjsMovX7Q", "handle": "@TSportsBD", "channelId": "UC2t9imwIR7xlDfma3CmRKJQ", "country": "BD", "lang": "", "verified": "2026-12-23", "matchConfidence": "high"},
+  {"group": "স্পোর্টস", "name": "T Sports", "url": "", "handle": "@TSportsBD", "channelId": "UC2t9imwIR7xlDfma3CmRKJQ", "country": "BD", "lang": "", "verified": "2026-12-23", "matchConfidence": "high", "offSince": "2026-12-23"},
   {"group": "স্পোর্টস", "name": "Gazi TV Sports", "url": "", "handle": "@GTVSportsBD", "channelId": "UCXuHIkEezOy_b1pnkN0-TIg", "country": "BD", "lang": ""},
   {"group": "স্পোর্টস", "name": "Bangladesh Cricket", "url": "", "channelId": "UC0gsMYK1dqQ5KqOQfavVNkg", "country": "BD", "lang": ""},
   {"group": "বিনোদন", "name": "Rtv", "url": "https://www.youtube.com/live/QPznOv9g7fM", "channelId": "UCR0hSGudjeZfnGL3uodU9Sw", "country": "BD", "lang": "", "verified": "2026-12-23"},
@@ -60,7 +60,7 @@
   {"group": "বিনোদন", "name": "Ekushey TV", "url": "", "channelId": "UCBQxpxkI2qLRAFR_6PNdwIA", "country": "BD", "lang": "", "verified": "2026-12-23", "matchConfidence": "low", "offSince": "2026-12-23"},
   {"group": "বিনোদন", "name": "Boishakhi TV", "url": "", "channelId": "UCFlSrobAqUBzN80Et09iRQA", "country": "BD", "lang": ""},
   {"group": "বিনোদন", "name": "Asian TV", "url": "", "channelId": "UClVZ6GRSWj2oEUQQCW_xdaw", "country": "US", "lang": "en", "verified": "2026-12-22", "offSince": "2026-12-22"},
-  {"group": "বিনোদন", "name": "Deepto TV", "url": "https://www.youtube.com/live/FZHIPXJ84cs", "channelId": "UC-xwwLWkh1Ypt90iJ7BvBew", "country": "BD", "lang": "bn", "verified": "2026-12-23", "matchConfidence": "high"},
+  {"group": "বিনোদন", "name": "Deepto TV", "url": "", "channelId": "UC-xwwLWkh1Ypt90iJ7BvBew", "country": "BD", "lang": "bn", "verified": "2026-12-23", "matchConfidence": "high", "offSince": "2026-12-23"},
   {"group": "বিনোদন", "name": "Channel Nine", "url": "", "channelId": "UC0ESiUN0fy6sS_zxO5jOP-g", "country": "BD", "lang": "", "verified": "2026-12-21", "offSince": "2026-12-21"},
   {"group": "বিনোদন", "name": "Bijoy TV", "url": "", "channelId": "UCaXcMdJaXNGlPMC1xlNWFdw", "country": "US", "lang": "en"},
   {"group": "বিনোদন", "name": "mytv", "url": "", "channelId": "UC9zgYOQB6zkleAQjW53DLeQ", "country": "BD", "lang": "", "verified": "2026-12-22", "offSince": "2026-12-22"},
@@ -81,7 +81,7 @@
   {"group": "English News", "name": "CNA", "url": "https://www.youtube.com/live/-PWMxjBgr0k", "handle": "@channelnewsasia", "channelId": "UC83jt4dlz1Gjl58fzQrrKZg", "country": "SG", "lang": "", "verified": "2026-12-23"},
   {"group": "English News", "name": "CBS News", "url": "", "handle": "@CBSNews", "channelId": "UC8p1vwvWtl6T73JiExfWs1g", "country": "US", "lang": "", "verified": "2026-12-22", "matchConfidence": "low", "offSince": "2026-12-22"},
   {"group": "English News", "name": "ABC News", "url": "https://www.youtube.com/live/KQhNZQ_Uag8", "handle": "@ABCNews", "channelId": "UCBi2mrWuNuyYy4gbM6fU18Q", "country": "US", "lang": "", "verified": "2026-12-23"},
-  {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/wlAikcwiWX4", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg", "country": "", "lang": "", "verified": "2026-12-23", "matchConfidence": "high"},
+  {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/PrbfQAH9cuI", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg", "country": "", "lang": "", "verified": "2026-12-23", "matchConfidence": "high"},
   {"group": "English News", "name": "Euronews", "url": "https://www.youtube.com/live/pykpO5kQJ98", "handle": "@euronews", "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q", "country": "GB", "lang": "", "verified": "2026-12-23"},
   {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/752RM4iTM6g", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ", "country": "US", "lang": "", "verified": "2026-12-23", "matchConfidence": "low"}
 ]
