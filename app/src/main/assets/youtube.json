@@ -69,7 +69,7 @@
   {"group": "বিনোদন", "name": "Ananda TV", "url": "", "channelId": "UCjYHHBaJWbqFVBKzyq495QA", "country": "BD", "lang": "", "verified": "2026-12-23", "matchConfidence": "low", "offSince": "2026-12-23"},
   {"group": "বিনোদন", "name": "Duronto TV", "url": "", "channelId": "UCFpAtv5HG8zFVTblY4liS5g", "country": "BD", "lang": "bn"},
   {"group": "বিনোদন", "name": "Gaan Bangla", "url": "", "channelId": "UCQE1lrNtxcz0Na4F0afHrPw", "country": "BD", "lang": ""},
-  {"group": "English News", "name": "BBC News", "url": "", "handle": "@BBCNews", "channelId": "UC16niRr50-MSBwiO3YDb3RA", "country": "GB", "lang": "en", "verified": "2026-12-21", "offSince": "2026-12-21"},
+  {"group": "English News", "name": "BBC News", "url": "https://www.youtube.com/live/edXRsVA30hk", "handle": "@BBCNews", "channelId": "UC16niRr50-MSBwiO3YDb3RA", "country": "GB", "lang": "en", "verified": "2026-12-23", "matchConfidence": "high"},
   {"group": "English News", "name": "Al Jazeera English", "url": "https://www.youtube.com/live/gCNeDWCI0vo", "handle": "@aljazeeraenglish", "channelId": "UCNye-wNBqNL5ZzHSJj3l8Bg", "country": "QA", "lang": "en", "verified": "2026-12-23"},
   {"group": "English News", "name": "Sky News", "url": "https://www.youtube.com/live/53SxFKpbKDE", "handle": "@SkyNews", "channelId": "UCoMdktPbSTixAyNGwb-UYkQ", "country": "GB", "lang": "", "verified": "2026-12-23"},
   {"group": "English News", "name": "DW News", "url": "https://www.youtube.com/live/LuKwFajn37U", "handle": "@dwnews", "channelId": "UCknLrEdhRCp1aegoMqRaCZg", "country": "DE", "lang": "", "verified": "2026-12-23"},
@@ -83,5 +83,5 @@
   {"group": "English News", "name": "ABC News", "url": "https://www.youtube.com/live/KQhNZQ_Uag8", "handle": "@ABCNews", "channelId": "UCBi2mrWuNuyYy4gbM6fU18Q", "country": "US", "lang": "", "verified": "2026-12-23"},
   {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/PrbfQAH9cuI", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg", "country": "", "lang": "", "verified": "2026-12-23", "matchConfidence": "high"},
   {"group": "English News", "name": "Euronews", "url": "https://www.youtube.com/live/pykpO5kQJ98", "handle": "@euronews", "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q", "country": "GB", "lang": "", "verified": "2026-12-23"},
-  {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/7DKMkhFxtkU", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ", "country": "US", "lang": "", "verified": "2026-12-23", "matchConfidence": "low"}
+  {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/2ZqWIsqdZo0", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ", "country": "US", "lang": "", "verified": "2026-12-23", "matchConfidence": "low"}
 ]
