@@ -83,5 +83,5 @@
   {"group": "English News", "name": "ABC News", "url": "https://www.youtube.com/live/KQhNZQ_Uag8", "handle": "@ABCNews", "channelId": "UCBi2mrWuNuyYy4gbM6fU18Q", "country": "US", "lang": "", "verified": "2026-12-23"},
   {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/PrbfQAH9cuI", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg", "country": "", "lang": "", "verified": "2026-12-23", "matchConfidence": "high"},
   {"group": "English News", "name": "Euronews", "url": "https://www.youtube.com/live/pykpO5kQJ98", "handle": "@euronews", "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q", "country": "GB", "lang": "", "verified": "2026-12-23"},
-  {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/Y2o4n9ED9rQ", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ", "country": "US", "lang": "", "verified": "2026-12-23", "matchConfidence": "low"}
+  {"group": "English News", "name": "Reuters", "url": "", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ", "country": "US", "lang": "", "verified": "2026-12-23", "matchConfidence": "low", "offSince": "2026-12-23"}
 ]
