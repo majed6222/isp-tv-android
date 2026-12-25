@@ -54,7 +54,7 @@
   {"group": "স্পোর্টস", "name": "Gazi TV Sports", "url": "", "handle": "@GTVSportsBD", "channelId": "UCXuHIkEezOy_b1pnkN0-TIg", "country": "BD", "lang": ""},
   {"group": "স্পোর্টস", "name": "Bangladesh Cricket", "url": "", "channelId": "UC0gsMYK1dqQ5KqOQfavVNkg", "country": "BD", "lang": ""},
   {"group": "বিনোদন", "name": "Rtv", "url": "https://www.youtube.com/live/QPznOv9g7fM", "channelId": "UCR0hSGudjeZfnGL3uodU9Sw", "country": "BD", "lang": "", "verified": "2026-12-25"},
-  {"group": "বিনোদন", "name": "BTV", "url": "https://www.youtube.com/live/8RjoNDyAWsM", "channelId": "UClzwimpLoZu9us9MwalLbtA", "country": "BD", "lang": "", "verified": "2026-12-25", "matchConfidence": "high"},
+  {"group": "বিনোদন", "name": "BTV", "url": "", "channelId": "UClzwimpLoZu9us9MwalLbtA", "country": "BD", "lang": "", "verified": "2026-12-25", "matchConfidence": "high", "offSince": "2026-12-25"},
   {"group": "বিনোদন", "name": "ARY Digital", "url": "https://www.youtube.com/live/1k5dM9-_DyA", "channelId": "UC4JCksJF76g_MdzPVBJoC3Q", "country": "PK", "lang": "", "verified": "2026-12-25"},
   {"group": "বিনোদন", "name": "Channel i", "url": "", "channelId": "UCAz6rveBalVnE6qTmfQnvyQ", "country": "BD", "lang": "en"},
   {"group": "বিনোদন", "name": "Ekushey TV", "url": "", "channelId": "UCBQxpxkI2qLRAFR_6PNdwIA", "country": "BD", "lang": "", "verified": "2026-12-25", "matchConfidence": "low", "offSince": "2026-12-25"},
