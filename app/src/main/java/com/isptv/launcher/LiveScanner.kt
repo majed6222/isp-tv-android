@@ -568,7 +568,19 @@ object LiveScanner {
         // page merely named one (Khulnaplex's page has "jiotv" in it), which dropped whole ISP servers; now only
         // the paid platforms' channels are left out, by channelsOf() below.
         if (isPlatform(candidate.url)) { note("$kind • বাদ"); return null }
-        val count = channelsOf(candidate.url).size  // 0 = a page without a readable live TV list
+        val list = channelsOf(candidate.url)
+        val count = list.size  // 0 = a page without a readable live TV list
+        // A list whose streams cannot be reached from this network is not shown: KhulnaPlex's page lists
+        // 10.10.20.14, a server inside one ISP; elsewhere every channel would fail. Up to 3 streams are tried.
+        if (count > 0 && hostOf(candidate.url) !in hiddenHosts) {
+            val sample = list.map { it.url }.distinct().take(3)
+            if (sample.none { alive(it) }) {
+                val where = list.map { hostOf(it.url) }.distinct().take(2).joinToString(", ")
+                note(if (local) "$kind • 📺 $count চ্যানেল, স্ট্রিমে যাওয়া যায় না"
+                    else "[$kind] $count চ্যানেল পড়া গেছে, কিন্তু স্ট্রিম সার্ভারে ($where) এই নেটওয়ার্ক থেকে যাওয়া যায় না • লুকানো")
+                return null
+            }
+        }
         note(if (local) (if (count > 0) "$kind • 📺 $count চ্যানেল" else "$kind • 📺?")
             else if (count > 0) "[$kind] $count চ্যানেল পড়া গেছে • Home-এ কার্ড" else "[$kind] লাইভ টিভির চিহ্ন আছে, চ্যানেল পড়া যায়নি • Home-এ \"পেজে চলে\" কার্ড")
         val name = candidate.name.ifBlank { hostOf(candidate.url) }

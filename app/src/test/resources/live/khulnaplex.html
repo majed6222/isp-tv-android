@@ -1,0 +1,1772 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Khulnaplex TV</title>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;900&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<style>
+  :root {
+    --bg: #0a0a0c;
+    --bg-elevated: #121217;
+    --card: #16151a;
+    --card-hover: #201a22;
+    --border: #2c2126;
+    --fg: #f3f3f6;
+    --fg-muted: #8d8591;
+    --accent: #e50914;
+    --accent-glow: rgba(229, 9, 20, 0.18);
+    --accent-dim: #b20710;
+    --danger: #ff4d4f;
+    --success: #3ccf6e;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Outfit', sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Background atmosphere */
+  body::before {
+    content: '';
+    position: fixed;
+    top: -30%;
+    left: -10%;
+    width: 50%;
+    height: 60%;
+    background: radial-gradient(ellipse, rgba(229,9,20,0.06) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  body::after {
+    content: '';
+    position: fixed;
+    bottom: -20%;
+    right: -10%;
+    width: 45%;
+    height: 50%;
+    background: radial-gradient(ellipse, rgba(255,45,85,0.03) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--fg-muted); }
+
+  /* Video container */
+  .video-wrapper {
+    position: relative;
+    width: 100%;
+    background: #000;
+    border-radius: 12px;
+    overflow: hidden;
+    aspect-ratio: 16/9;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.6), 0 0 0 1px var(--border);
+  }
+  .video-wrapper video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+  }
+  .video-wrapper .no-stream {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    background: linear-gradient(135deg, #0d0d12, #14141c);
+    z-index: 2;
+    transition: opacity 0.4s ease;
+  }
+  .video-wrapper .no-stream.hidden { opacity: 0; pointer-events: none; }
+  .no-stream-icon {
+    width: 80px; height: 80px;
+    border-radius: 50%;
+    background: var(--accent-glow);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: pulse-ring 2.5s ease-in-out infinite;
+  }
+  @keyframes pulse-ring {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(229,9,20,0.25); }
+    50% { box-shadow: 0 0 0 20px rgba(229,9,20,0); }
+  }
+
+  /* Channel list */
+  .channel-list {
+    max-height: calc(100vh - 380px);
+    min-height: 300px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .channel-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    border: 1px solid transparent;
+    position: relative;
+    overflow: hidden;
+  }
+  .channel-item:hover {
+    background: var(--card-hover);
+    border-color: var(--border);
+  }
+  .channel-item.active {
+    background: var(--accent-glow);
+    border-color: var(--accent-dim);
+  }
+  .channel-item.active .channel-num {
+    background: var(--accent);
+    color: #fff;
+  }
+  .channel-num {
+    min-width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: var(--card);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg-muted);
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+  }
+  .channel-name {
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+  }
+  .channel-group {
+    font-size: 11px;
+    color: var(--fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 120px;
+  }
+  .fav-btn {
+    background: none;
+    border: none;
+    color: var(--fg-muted);
+    cursor: pointer;
+    font-size: 13px;
+    padding: 4px;
+    border-radius: 4px;
+    transition: all 0.2s ease;
+    flex-shrink: 0;
+    opacity: 0;
+  }
+  .channel-item:hover .fav-btn { opacity: 1; }
+  .fav-btn.is-fav { opacity: 1; color: var(--accent); }
+  .fav-btn:hover { color: var(--accent); }
+
+  /* Category pills */
+  .cat-pill {
+    padding: 5px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 500;
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--fg-muted);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+  .cat-pill:hover { border-color: var(--fg-muted); color: var(--fg); }
+  .cat-pill.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  /* Input area */
+  .url-input {
+    width: 100%;
+    padding: 14px 18px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--fg);
+    font-family: 'Space Grotesk', monospace;
+    font-size: 14px;
+    outline: none;
+    transition: all 0.25s ease;
+  }
+  .url-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+  }
+  .url-input::placeholder { color: var(--fg-muted); }
+
+  .btn-primary {
+    padding: 14px 28px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-family: 'Outfit', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn-primary:hover {
+    background: #f41e2a;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 20px rgba(229,9,20,0.35);
+  }
+  .btn-primary:active { transform: translateY(0); }
+  .btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+  }
+
+  .btn-secondary {
+    padding: 10px 18px;
+    background: var(--card);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: 'Outfit', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-secondary:hover { background: var(--card-hover); border-color: var(--fg-muted); }
+
+  /* Now playing bar */
+  .now-playing {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--card);
+    border-radius: 10px;
+    border: 1px solid var(--border);
+  }
+  .live-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+    animation: live-blink 1.2s ease-in-out infinite;
+  }
+  @keyframes live-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* Toast notification */
+  .toast-container {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .toast {
+    padding: 12px 20px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 13px;
+    color: var(--fg);
+    box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    animation: toast-in 0.35s ease;
+    max-width: 360px;
+  }
+  .toast.toast-out { animation: toast-out 0.3s ease forwards; }
+  @keyframes toast-in { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes toast-out { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(40px); } }
+
+  /* Loading spinner */
+  .spinner {
+    width: 20px; height: 20px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Volume slider */
+  .vol-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 80px;
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+  .vol-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+  }
+
+  /* Responsive */
+  @media (max-width: 1024px) {
+    .main-grid { flex-direction: column !important; }
+    .sidebar { width: 100% !important; max-height: 50vh; }
+    .channel-list { max-height: 220px; min-height: 180px; }
+    header { flex-direction: column; align-items: stretch; }
+    header > div:last-child { margin-top: 14px; }
+    .video-wrapper { aspect-ratio: 16/10; }
+  }
+
+  @media (max-width: 640px) {
+    body { padding: 0 12px; }
+    .video-wrapper { border-radius: 10px; }
+    .main-grid { gap: 16px; }
+    .channel-list { max-height: 240px; min-height: 180px; }
+    .channel-item { gap: 10px; padding: 10px; }
+    .channel-num { min-width: 28px; height: 28px; font-size: 11px; }
+    .channel-name { font-size: 13px; }
+    .channel-group { font-size: 10px; max-width: 100px; }
+    .now-playing { flex-direction: column; align-items: flex-start; gap: 10px; }
+    .now-playing > div:last-child { width: 100%; display: flex; justify-content: space-between; }
+    .btn-secondary, .btn-primary { width: 100%; justify-content: center; }
+    .btn-secondary { font-size: 12px; }
+    .btn-primary { font-size: 13px; }
+    .sidebar { max-height: none; }
+  }
+
+  /* Error shake */
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px); }
+    40% { transform: translateX(6px); }
+    60% { transform: translateX(-4px); }
+    80% { transform: translateX(4px); }
+  }
+  .shake { animation: shake 0.4s ease; }
+
+  /* Floating particles */
+  .particle {
+    position: fixed;
+    width: 2px;
+    height: 2px;
+    background: var(--accent);
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0;
+    z-index: 0;
+  }
+</style>
+</head>
+<body>
+
+<!-- Toast container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- Main Layout -->
+<div style="position:relative;z-index:1;max-width:1440px;margin:0 auto;padding:20px 24px;">
+
+  <!-- Header -->
+  <header style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;flex-wrap:wrap;gap:12px;">
+    <div style="display:flex;align-items:center;gap:14px;">
+      <div style="width:42px;height:42px;border-radius:10px;background:linear-gradient(135deg,#e50914,#9a050d);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 15px rgba(229,9,20,0.35);">
+        <i class="fas fa-tv" style="color:#ffffff;font-size:18px;"></i>
+      </div>
+      <div>
+        <h1 style="font-family:'Space Grotesk',sans-serif;font-size:22px;font-weight:700;letter-spacing:-0.5px;">Khulnaplex <span style="color:var(--accent);">TV</span></h1>
+      </div>
+    </div>
+    <div>
+      <span id="channelCount" style="font-size:12px;color:var(--fg-muted);padding:6px 12px;background:var(--card);border-radius:6px;border:1px solid var(--border);">
+        <i class="fas fa-list" style="margin-right:4px;"></i> 0 channels
+      </span>
+    </div>
+  </header>
+
+  <!-- Main Content Grid -->
+  <div class="main-grid" style="display:flex;gap:20px;align-items:flex-start;">
+
+    <!-- Player Column -->
+    <div style="flex:1;min-width:0;">
+      <!-- Video Player -->
+      <div class="video-wrapper" id="videoWrapper">
+        <video id="videoPlayer" controls playsinline></video>
+        <div class="no-stream" id="noStreamMsg">
+          <div class="no-stream-icon">
+            <i class="fas fa-satellite-dish" style="font-size:28px;color:var(--accent);"></i>
+          </div>
+          <p style="font-size:16px;font-weight:600;">No Channel Selected</p>
+        </div>
+      </div>
+
+      <!-- Now Playing Bar -->
+      <div class="now-playing" style="margin-top:14px;" id="nowPlayingBar">
+        <div class="live-dot" id="liveDot" style="opacity:0;"></div>
+        <div style="flex:1;min-width:0;">
+          <p style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="nowPlayingName">Nothing playing</p>
+          <p style="font-size:11px;color:var(--fg-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="nowPlayingGroup">Select a channel to begin</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <button onclick="toggleMute()" style="background:none;border:none;color:var(--fg-muted);cursor:pointer;font-size:15px;padding:4px;" id="muteBtn" title="Mute/Unmute">
+            <i class="fas fa-volume-up"></i>
+          </button>
+          <input type="range" class="vol-slider" id="volSlider" min="0" max="100" value="80" oninput="setVolume(this.value)">
+          <button onclick="toggleFullscreen()" style="background:none;border:none;color:var(--fg-muted);cursor:pointer;font-size:14px;padding:4px 6px;" title="Fullscreen">
+            <i class="fas fa-expand"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Player Controls Row -->
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+        <button class="btn-secondary" onclick="playPrevChannel()" id="prevBtn" disabled>
+          <i class="fas fa-chevron-left"></i> Previous
+        </button>
+        <button class="btn-secondary" onclick="playNextChannel()" id="nextBtn" disabled>
+          Next <i class="fas fa-chevron-right"></i>
+        </button>
+        <button class="btn-secondary" onclick="stopPlayback()" id="stopBtn" disabled>
+          <i class="fas fa-stop"></i> Stop
+        </button>
+        <div style="flex:1;"></div>
+        <button class="btn-secondary" onclick="showFavOnly()" id="favFilterBtn">
+          <i class="far fa-star"></i> Favorites
+        </button>
+      </div>
+    </div>
+
+    <!-- Sidebar: Channel List -->
+    <aside class="sidebar" style="width:360px;flex-shrink:0;">
+      <!-- Search -->
+      <div style="position:relative;margin-bottom:12px;">
+        <i class="fas fa-search" style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--fg-muted);font-size:13px;"></i>
+        <input type="text" class="url-input" id="searchInput" placeholder="Search channels..." style="padding-left:38px;padding-top:11px;padding-bottom:11px;" oninput="filterChannels()">
+      </div>
+
+      <!-- Category Filters -->
+      <div id="categoryBar" style="display:flex;gap:6px;margin-bottom:12px;overflow-x:auto;padding-bottom:4px;flex-wrap:wrap;" hidden>
+      </div>
+
+      <!-- Channel List -->
+      <div class="channel-list" id="channelList">
+        <div style="text-align:center;padding:60px 20px;color:var(--fg-muted);">
+          <i class="fas fa-inbox" style="font-size:32px;margin-bottom:12px;display:block;opacity:0.4;"></i>
+          <p style="font-size:14px;">No channels loaded yet</p>
+          <p style="font-size:12px;margin-top:4px;">Playlist is loaded automatically from code.</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- Floating particles -->
+<div id="particles"></div>
+
+<script>
+  // ===== State =====
+  let channels = [];
+  let filteredChannels = [];
+  let categories = [];
+  let activeCategory = 'All';
+  let currentIndex = -1;
+  let hlsInstance = null;
+  let favorites = JSON.parse(localStorage.getItem('khulnaplex_favs') || localStorage.getItem('lstv_favs') || '[]');
+  let showFavsOnly = false;
+
+  // Add each channel here. Name, URL, group, and logo will show in the channel list.
+  const predefinedChannels = [
+    {
+      name: 'T-Sports',
+      url: 'http://10.10.20.14/T-Sports/index.m3u8',
+      group: 'Sports',
+      logo: ''
+    },
+    {
+      name: 'Zee Bangla',
+      url: 'http://10.10.20.14/Encorder-1/index.m3u8',
+      group: 'Bangla',
+      logo: ''
+    },
+    {
+      name: '9XM',
+      url: 'http://10.10.20.14/9XM/index.m3u8',
+      group: 'Music',
+      logo: ''
+    },
+    {
+      name: 'Balle-Balle-TV',
+      url: 'http://10.10.20.14/Balle-Balle-TV/index.m3u8',
+      group: 'Songs',
+      logo: ''
+    },
+    {
+      name: 'BBC-News',
+      url: 'http://10.10.20.14/BBC-News/index.m3u8',
+      group: 'News',
+      logo: ''
+    },
+    {
+      name: 'Ekushey-TV',
+      url: 'http://10.10.20.14/Ekushey-TV/index.m3u8',
+      group: 'Bangla',
+      logo: ''
+    },
+    {
+      name: 'BTV',
+      url: 'http://10.10.20.14/BTV/index.m3u8',
+      group: 'Bangla',
+      logo: ''
+    },
+    {
+      name: 'Star-Jalsha',
+      url: 'http://10.10.20.14/Star-Jalsha/index.m3u8',
+      group: 'Indian Bangla',
+      logo: ''
+    },
+    {
+      name: 'Enter10-Bangla',
+      url: 'http://10.10.20.14/Enter10-Bangla/index.m3u8',
+      group: 'Indian Bangla',
+      logo: ''
+    },
+    {
+      name: 'Bangla-Vision',
+      url: 'http://10.10.20.14/Bangla-Vision/index.m3u8',
+      group: 'Bangla',
+      logo: ''
+    },
+    {
+      name: 'Maasranga-TV',
+      url: 'http://10.10.20.14/Maasranga-TV/index.m3u8',
+      group: 'News',
+      logo: ''
+    },
+    {
+      name: 'Dipto-TV',
+      url: 'http://10.10.20.14/Dipto-TV/index.m3u8',
+      group: 'News',
+      logo: ''
+    },
+    {
+      name: 'Cartton-Classic',
+      url: 'http://10.10.20.14/Cartton-Classic/index.m3u8',
+      group: 'Cartoon',
+      logo: ''
+    },
+    {
+      name: 'Makka-TV',
+      url: 'http://10.10.20.14/Makka-TV/index.m3u8',
+      group: 'Islamic',
+      logo: ''
+    },
+    {
+      name: 'Peace-TV',
+      url: 'http://10.10.20.14/Peace-TV/index.m3u8',
+      group: 'Islamic',
+      logo: ''
+    },
+    {
+      name: 'SONY-8',
+      url: 'http://10.10.20.14/SONY-8/index.m3u8',
+      group: 'Indian Bangla',
+      logo: ''
+    },
+    {
+      name: 'SONY-MAX',
+      url: 'http://10.10.20.14/SONY-MAX/index.m3u8',
+      group: 'Hindi Movie',
+      logo: ''
+    },
+    {
+      name: 'HUM-TV',
+      url: 'http://10.10.20.14/HUM-TV/index.m3u8',
+      group: 'Pakistan',
+      logo: ''
+    },
+    {
+      name: 'Movie-Bangla',
+      url: 'http://10.10.20.14/Movie-Bangla/index.m3u8',
+      group: 'Bangla Movie',
+      logo: ''
+    },
+    {
+      name: 'Sony-Movies',
+      url: 'http://10.10.20.14/Sony-Movies/index.m3u8',
+      group: 'Hindi Movies',
+      logo: ''
+    },
+    {
+      name: 'Deshi-TV',
+      url: 'http://10.10.20.14/Deshi-TV/index.m3u8',
+      group: 'Bangla',
+      logo: ''
+    },
+    {
+      name: 'G-Series',
+      url: 'http://10.10.20.14/G-Series/index.m3u8',
+      group: 'Bangla',
+      logo: ''
+    },
+    {
+      name: 'Channel-9',
+      url: 'http://10.10.20.14/Channel-9/index.m3u8',
+      group: 'Bangla',
+      logo: ''
+    },
+    {
+      name: 'Channel 1',
+      url: 'http://10.10.20.14/Independent/index.m3u8',
+      group: 'Bangla',
+      logo: ''
+    },
+    {
+      name: 'Zb Cartoon',
+      url: 'http://10.10.20.14/ZB-Cartoon/index.m3u8',
+      group: 'Cartoon',
+      logo: 'https://jiotvimages.cdn.jio.com/dare_images/shows/2025-10-22/2510223321015.jpg?width=700'
+    },
+    {
+      name: 'Jamuna TV',
+      url: 'http://10.10.20.14/Jamuna-TV/index.m3u8',
+      group: 'Indian',
+      logo: 'https://play-lh.googleusercontent.com/HB_K5ZUcWFfYBcST4buqJ_Oq3g16g4F8jbWLV3jrytGLcWks9ld0R_8ccdxDS_9gqPyP=w600-h300-pc0xffffff-pd'
+    },
+    {
+      name: 'Somoy TV',
+      url: 'http://10.10.20.14/Somoy-TV/index.m3u8',
+      group: 'News',
+      logo: 'https://images.seeklogo.com/logo-png/53/2/somoy-tv-logo-png_seeklogo-536972.png'
+    },
+    {
+      name: 'Ekattor TV',
+      url: 'http://10.10.20.14/Ekattor-TV/index.m3u8',
+      group: 'News',
+      logo: 'https://upload.wikimedia.org/wikipedia/bn/thumb/4/4a/%E0%A6%8F%E0%A6%95%E0%A6%BE%E0%A6%A4%E0%A7%8D%E0%A6%A4%E0%A6%B0_%E0%A6%9F%E0%A6%BF%E0%A6%AD%E0%A6%BF.svg/1200px-%E0%A6%8F%E0%A6%95%E0%A6%BE%E0%A6%A4%E0%A7%8D%E0%A6%A4%E0%A6%B0_%E0%A6%9F%E0%A6%BF%E0%A6%AD%E0%A6%BF.svg.png'
+    },
+    {
+      name: 'TEN Sports',
+      url: 'http://10.10.20.14/Ten-Sports/index.m3u8',
+      group: 'Sports',
+      logo: 'https://upload.wikimedia.org/wikipedia/en/1/12/Ten_Sports_Logo.png'
+    },
+    {
+      name: 'Duronto TV',
+      url: 'http://10.10.20.14/Duronto-TV/index.m3u8',
+      group: 'Cartoon',
+      logo: 'https://upload.wikimedia.org/wikipedia/en/d/d7/Duronto_TV_Logo.png'
+    },
+    {
+      name: 'Star Plus',
+      url: 'http://10.10.20.14/Star-Plus/index.m3u8',
+      group: 'Indian',
+      logo: 'https://upload.wikimedia.org/wikipedia/en/d/d7/StarPlus_Logo.png'
+    },
+    {
+      name: 'ATN Bangla',
+      url: 'http://10.10.20.14/ATN-Bangla/index.m3u8',
+      group: 'Indian',
+      logo: 'https://upload.wikimedia.org/wikipedia/commons/thumb/b/bd/Logo_of_ATN_Bangla.svg/1200px-Logo_of_ATN_Bangla.svg.png'
+    },
+    {
+      name: 'Disney',
+      url: 'http://10.10.20.14/Disney/index.m3u8',
+      group: 'Cartoon',
+      logo: 'https://i.scdn.co/image/ab6761610000e5ebc698d53b77db34027b00f853'
+    },
+    {
+      name: 'Star-Movies-HD',
+      url: 'http://10.10.20.14/Star-Movies-HD/index.m3u8',
+      group: 'Movies',
+      logo: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQOL-EyjguumwFtDWp0An2ZoVRPTjPKUbnOzA&s'
+    },
+    {
+      name: 'Colors-HD',
+      url: 'http://10.10.20.14/Colors-HD/index.m3u8',
+      group: 'Indian',
+      logo: 'https://upload.wikimedia.org/wikipedia/commons/1/19/Colors_TV_logo.svg'
+    },
+    {
+      name: 'Nat Geo',
+      url: 'http://10.10.20.14/Nat-Geo/index.m3u8',
+      group: 'Documentary',
+      logo: 'https://w7.pngwing.com/pngs/42/706/png-transparent-logo-national-geographic-nat-geo-people-discovery-channel-brand-design-angle-text-rectangle.png'
+    },
+    {
+      name: 'Channel I',
+      url: 'http://10.10.20.14/Channel-i/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/189.webp'
+    },
+    {
+      name: 'NTV',
+      url: 'http://10.10.20.14/NTV/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/190.webp'
+    },
+    {
+      name: 'Rtv',
+      url: 'http://10.10.20.14/RTV/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/191.webp'
+    },
+    {
+      name: 'Channel 24',
+      url: 'http://10.10.20.14/Channel-24/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/198.webp'
+    },
+    {
+      name: 'DBC NEWS',
+      url: 'http://10.10.20.14/DBC-NEWS/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/199.webp'
+    },
+    {
+      name: 'GTV',
+      url: 'http://10.10.20.14/Gazi-TV/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/205.webp'
+    },
+    {
+      name: 'SA TV',
+      url: 'http://10.10.20.14/SA-TV/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/211.webp'
+    },
+    {
+      name: 'Channel 1',
+      url: 'http://10.10.20.14/Channel-1/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/210.webp'
+    },
+    {
+      name: 'আনন্দ টিভি',
+      url: 'http://10.10.20.14/Ananda-TV/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/230.webp'
+    },
+    {
+      name: 'Global Tv',
+      url: 'http://10.10.20.14/Global-TV/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/237.webp'
+    },
+    {
+      name: 'Channel S',
+      url: 'http://10.10.20.14/Channel-S/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/234.webp'
+    },
+    {
+      name: 'Matribhumi TV',
+      url: 'http://10.10.20.14/Matribhumi-TV/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/vUXWMij0PwqUSE3NDQDriqlH0HwC4RIEPBg0j3jk.webp'
+    },
+    {
+      name: 'Jago News',
+      url: 'http://10.10.20.14/Jago-News/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/H3YaKTlyYjs7WZWLx6ihubpGawD2fTxgYu86huvV.webp'
+    },
+    {
+      name: 'জলসা বাংলা TV',
+      url: 'http://10.10.20.14/Jalsha-Bangla-TV/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/EfV88PjgibepUNRY2zTumnEB50kjGK74m0A3du2k.webp'
+    },
+    {
+      name: 'SRK TV',
+      url: 'http://10.10.20.14/SRK-TV/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/yqUEcGM4Qk1pCggbmTmMi73kBONg05ntShhU4ska.webp'
+    },
+    {
+      name: 'Islam Bangla',
+      url: 'http://10.10.20.14/Islam-Bangla/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/Za7ifNTQ1gCU9k2XXfpjrsnHLadby7jdcreMfQE3.webp'
+    },
+    {
+      name: 'Time Television',
+      url: 'http://10.10.20.14/Time-Television/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/N7OeXpLcjh13PVQdfHkOsuSQvTsOClXJuczJfAav.webp'
+    },
+    {
+      name: 'Star News',
+      url: 'http://10.10.20.14/Star-News/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/231.webp'
+    },
+    {
+      name: 'Amar Bangla',
+      url: 'http://10.10.20.14/Amar-Bangla/index.m3u8',
+      group: 'Bangla',
+      logo: ''
+    },
+    {
+      name: 'Rajdhani TV',
+      url: 'http://10.10.20.14/Rajdhani-TV/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/2R3XqWITVYMNCWEBujxgpaMQkNAa8R51leO9XUla.webp'
+    },
+    {
+      name: 'Ruposhi Bangla',
+      url: 'http://10.10.20.14/Ruposhi-Bangla/index.m3u8',
+      group: 'Bangla',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/zZn8L3Ria6fa8lrP7XbSu6VUGlFvsmdi002LiqRk.webp'
+    },
+    {
+      name: 'News 24',
+      url: 'http://10.10.20.14/News-24/index.m3u8',
+      group: 'News',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/197.webp'
+    },
+    {
+      name: 'A Sports HD',
+      url: 'http://10.10.20.14/A-Sports-HD/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/254.webp'
+    },
+    {
+      name: 'DD Sports HD',
+      url: 'http://10.10.20.14/DD-Sports/index.m3u8',
+      group: 'Sports',
+      logo: 'https://dtil.tmsimg.com/assets/s158255_ld_h15_aa.png?lock=720x540'
+    },
+    {
+      name: 'PTV Sports',
+      url: 'http://10.10.20.14/PTV-Sports/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/Tb53OLQN37DnH1j7KzX1uNUetkEycBOQwSkiJ25y.webp'
+    },
+    {
+      name: 'CRICBUZZ',
+      url: 'http://10.10.20.14/Cricbuzz/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/3hh96VAYFaeHYaSLTatgcMtTeMvSMQsY9R1sS95Q.webp'
+    },
+    {
+      name: 'TEN CRICKET',
+      url: 'http://10.10.20.14/Ten-Cricket/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/db9Wd33U4YPEXCrLgct6Pl71ymkivd44NAhrlVgx.webp'
+    },
+    {
+      name: 'BEIN SPORTS 1',
+      url: 'http://10.10.20.14/beIN-Sports-1/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/PWXAjyWPpZxMcv9lMFB2JHlropc7ifhNRRrvHuf5.webp'
+    },
+    {
+      name: 'BEIN SPORTS 2',
+      url: 'http://10.10.20.14/beIN-Sports-2/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/ZgWxbrul7TxDic6M66yK6Fdf356OupoYXYGn3Oj0.webp'
+    },
+    {
+      name: 'BEIN SPORTS 3',
+      url: 'http://10.10.20.14/beIN-Sports-3/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/p0GEE8SIFpFI7FLk34ipQjBJDASKfSrnYwZHkndT.webp'
+    },
+    {
+      name: 'BEIN SPORTS XTRA',
+      url: 'http://10.10.20.14/beIN-Sports-Xtra/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/MzfyhpF4p545CkQI3Arymfp4e6hFt2FlMEXWEUmt.webp'
+    },
+    {
+      name: 'ESPN 2',
+      url: 'http://10.10.20.14/ESPN-2/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/267.webp'
+    },
+    {
+      name: 'TSN 1',
+      url: 'http://10.10.20.14/TSN-1/index.m3u8',
+      group: 'Sports',
+      logo: 'https://s3.aynaott.com/storage/59fe7ff434fed04ecec29b4d737ebc95'
+    },
+    {
+      name: 'SKY SPORTS PRE',
+      url: 'http://10.10.20.14/Sky-Sports-Pre/index.m3u8',
+      group: 'Sports',
+      logo: ''
+    },
+    {
+      name: 'ESPN 3',
+      url: 'http://10.10.20.14/ESPN-3/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/268.webp'
+    },
+    {
+      name: 'Sony Sports 1',
+      url: 'http://10.10.20.14/Sony-Ten-1/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/MfTE90bKCW6EOq61Lc9d1ZVqThEiZpjnUiGrUNdw.webp'
+    },
+    {
+      name: 'Sony Sports 2',
+      url: 'http://10.10.20.14/Sony-Ten-2/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/iOHYZZoFOkIVLdGlxPPBDX6INXUirrs7Xhj8aaSq.webp'
+    },
+    {
+      name: 'Sony Sports 5',
+      url: 'http://10.10.20.14/Sony-Sports-5/index.m3u8',
+      group: 'Sports',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/bKh8SERRvwumUWxi2LCnYJ2YyZ5vmhBitGsTE3nm.webp'
+    },
+    {
+      name: 'সানন্দা TV',
+      url: 'http://10.10.20.14/Sananda-TV/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/YWOY24NN8VRFHCC85sN2goY3XcEpt2OSRfjyjAYX.webp'
+    },
+    {
+      name: 'Sun Bangla',
+      url: 'http://10.10.20.14/Sun-Bangla/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/QMYnlWc7ffiNRG7txjXa7JYvwdGiprIJakiNlMcs.webp'
+    },
+    {
+      name: 'জলসা Movies',
+      url: 'http://10.10.20.14/Jalsha-Movies/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/246.webp'
+    },
+    {
+      name: 'বাংলা প্লাস',
+      url: 'http://10.10.20.14/Bangla-Plus/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/x0GIl6d3gISkujYVPj1uqqXa0UEvua22GO7kHXBQ.webp'
+    },
+    {
+      name: 'আকাশ ৮',
+      url: 'http://10.10.20.14/Aakash-8/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/uOp3OITQNOzqonEF5QFExbt1CvxXu4ogej4JyUfu.webp'
+    },
+    {
+      name: 'Republic Bangla',
+      url: 'http://10.10.20.14/Republic-Bangla/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/251.webp'
+    },
+    {
+      name: 'Tv9 Bangla',
+      url: 'http://10.10.20.14/TV9-Bangla/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/252.webp'
+    },
+    {
+      name: 'News18 Bangla News',
+      url: 'http://10.10.20.14/News18-Bangla/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/253.webp'
+    },
+    {
+      name: 'India Today',
+      url: 'http://10.10.20.14/India-Today/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/hzpZeQgwR1Ehok15RrNI1byaktP58RTaJ7AQ03p0.webp'
+    },
+    {
+      name: 'Star Gold Thrilld',
+      url: 'http://10.10.20.14/Star-Gold-Thrills/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/RufsviH8RcxDRdWDn0KUa6PypfMRlHJa9ePBHLw5.webp'
+    },
+    {
+      name: 'SONY MAX',
+      url: 'http://10.10.20.14/Sony-Max-SD/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/285.webp'
+    },
+    {
+      name: '& TV HD',
+      url: 'http://10.10.20.14/And-TV-HD/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/l88VndCllmYUCfeqFWdgjz6L50cKknshOulSVfIv.webp'
+    },
+    {
+      name: 'Sony Kal',
+      url: 'http://10.10.20.14/Sony-Kal/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/PZPV3BCxZyziW1NIIOZok2YKlL17nacKktJzTN0h.webp'
+    },
+    {
+      name: 'Star Bharat',
+      url: 'http://10.10.20.14/Star-Bharat/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/292.webp'
+    },
+    {
+      name: 'Colors Cineplex',
+      url: 'http://10.10.20.14/Colors-cineplex/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/jiN7NxJStpJdkU2xBawxLn04iigOvg6kbexHavTJ.webp'
+    },
+    {
+      name: 'Dangal TV',
+      url: 'http://10.10.20.14/Dangal-TV/index.m3u8',
+      group: 'Indian',
+      logo: 'https://static.wikia.nocookie.net/logopedia/images/3/36/Dangalv2.png'
+    },
+    {
+      name: 'BIG MAGIC',
+      url: 'http://10.10.20.14/Big-Magic/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/293.webp'
+    },
+    {
+      name: 'MTV HD',
+      url: 'http://10.10.20.14/MTV-HD/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/294.webp'
+    },
+    {
+      name: 'Sony Entertainment HD',
+      url: 'http://10.10.20.14/Sony-TV/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/295.webp'
+    },
+    {
+      name: 'Sony SAB',
+      url: 'http://10.10.20.14/Sony-SAB/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/297.webp'
+    },
+    {
+      name: 'My Time English',
+      url: 'http://10.10.20.14/My-Time-English/index.m3u8',
+      group: 'Indian',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/305.webp'
+    },
+    {
+      name: 'জলসা Movies HD',
+      url: 'http://10.10.20.14/Jalsha-Movies-HD/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/247.webp'
+    },
+    {
+      name: 'Colors বাংলা সিনেমা',
+      url: 'http://10.10.20.14/Colors-Bangla-Cinema/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/248.webp'
+    },
+    {
+      name: 'Star Gold Select HD',
+      url: 'http://10.10.20.14/Star-Gold-Select-HD/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/283.webp'
+    },
+    {
+      name: 'Z Chenema',
+      url: 'http://10.10.20.14/Zee-Cinema/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/286.webp'
+    },
+    {
+      name: '&Pictures HD',
+      url: 'http://10.10.20.14/And-Picture/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/290.webp'
+    },
+    {
+      name: 'Bhojpuri Cinema',
+      url: 'http://10.10.20.14/Bhojpuri-Cinema/index.m3u8',
+      group: 'Movies',
+      logo: ''
+    },
+    {
+      name: 'Hindi Movie',
+      url: 'http://10.10.20.14/Hindi-Movie/index.m3u8',
+      group: 'Movies',
+      logo: ''
+    },
+    {
+      name: 'Star Maa Movies HD',
+      url: 'http://10.10.20.14/Star-Maa-Movies-HD/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/iaNtecn7qvWenmRkXq5jsA0f7trqJYd2TDIDLjnW.webp'
+    },
+    {
+      name: 'B4U Kadak',
+      url: 'http://10.10.20.14/B4U-Kadak/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/289.webp'
+    },
+    {
+      name: 'Goldmines Movies',
+      url: 'http://10.10.20.14/Goldmines-Movies/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/6JAFMXdJFMBpaxWSx8MXCrjAT1Ww7Z1hsncCnggA.webp'
+    },
+    {
+      name: 'Goldmines',
+      url: 'http://10.10.20.14/Goldmines/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/13qt8dE2h6cq3jlJFRRsHb6zrKM4nI58Yr8FK7dw.webp'
+    },
+    {
+      name: 'Cinemax',
+      url: 'http://10.10.20.14/Cinemax/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/299.webp'
+    },
+    {
+      name: 'MOVIES NOW HD',
+      url: 'http://10.10.20.14/Movies-Now/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/301.webp'
+    },
+    {
+      name: 'HBO MOVIE',
+      url: 'http://10.10.20.14/HBO-Movie/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/302.webp'
+    },
+    {
+      name: 'Sony PIX HD',
+      url: 'http://10.10.20.14/SONY-PIX/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/303.webp'
+    },
+    {
+      name: '&XPLOR HD',
+      url: 'http://10.10.20.14/And-Xplor-HD/index.m3u8',
+      group: 'Movies',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/MoFzF4yLYZdgPq6W4Fp8o37r3s3EacGyBMeGy2dH.webp'
+    },
+    {
+      name: 'Me TV',
+      url: 'http://10.10.20.14/Me-TV/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/sDXlhU6qoOjdkemGwucmIQJkS3oTUdf2jIo7q6Zq.webp'
+    },
+    {
+      name: 'Dhoom Music',
+      url: 'http://10.10.20.14/Dhoom-Music/index.m3u8',
+      group: 'Music',
+      logo: 'https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_DHOOM_MUSIC/images/LOGO_HD/image.png'
+    },
+    {
+      name: 'সংগীত বাংলা',
+      url: 'http://10.10.20.14/Sangeet-Bangla/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/312.webp'
+    },
+    {
+      name: 'ETV Music',
+      url: 'http://10.10.20.14/ETV-Music/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/HgL1ukDIJaOrRRSzGmNe6ijj8SLtnUgOrFGKdvDB.webp'
+    },
+    {
+      name: '9X JALWA MUSIC',
+      url: 'http://10.10.20.14/9X-Jalwa-Music/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/315.webp'
+    },
+    {
+      name: '9X TASHAN',
+      url: 'http://10.10.20.14/9X-Tashan/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/316.webp'
+    },
+    {
+      name: 'e24 Music',
+      url: 'http://10.10.20.14/E24-Music/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/317.webp'
+    },
+    {
+      name: 'PTC Music',
+      url: 'http://10.10.20.14/PTC-Music/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/dM6Q4fh1b7H4hPmPr7DRw8RZSaeMXvNxcwwjSSUS.webp'
+    },
+    {
+      name: 'ZOOM MUSIC',
+      url: 'http://10.10.20.14/Zoom-Music/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/319.webp'
+    },
+    {
+      name: 'yrf Music',
+      url: 'http://10.10.20.14/YRF-Music/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/321.webp'
+    },
+    {
+      name: 'B4U Music',
+      url: 'http://10.10.20.14/B4U-Music/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/322.webp'
+    },
+    {
+      name: 'Bhojopuri Music',
+      url: 'http://10.10.20.14/Bhojopuri-Music/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/f4Q1CZGdkAHPG5Em2UpMiUMeVjA2ei27HjLL0rES.webp'
+    },
+    {
+      name: 'Music India',
+      url: 'http://10.10.20.14/Music-India/index.m3u8',
+      group: 'Music',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/325.webp'
+    },
+    {
+      name: 'History Tv',
+      url: 'http://10.10.20.14/History-TV/index.m3u8',
+      group: 'Documentary',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/vmT6K0BCogixVdnzdIRl7QY7joCcBpinogfUHDK2.webp'
+    },
+    {
+      name: 'TravelXP Bangla',
+      url: 'http://10.10.20.14/TravelXP-Bangla/index.m3u8',
+      group: 'Documentary',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/275.webp'
+    },
+    {
+      name: 'NAT GEO HD',
+      url: 'http://10.10.20.14/Nat-Geo-HD/index.m3u8',
+      group: 'Documentary',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/276.webp'
+    },
+    {
+      name: 'Advancer Earth',
+      url: 'http://10.10.20.14/Adventure-Earth/index.m3u8',
+      group: 'Documentary',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/277.webp'
+    },
+    {
+      name: 'Animal Planet HD',
+      url: 'http://10.10.20.14/Animal-Planet/index.m3u8',
+      group: 'Documentary',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/279.webp'
+    },
+    {
+      name: 'NICK JR',
+      url: 'http://10.10.20.14/Nick-Jr/index.m3u8',
+      group: 'Cartoon',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/333.webp'
+    },
+    {
+      name: 'rongeen tv',
+      url: 'http://10.10.20.14/Rongeen-TV/index.m3u8',
+      group: 'Cartoon',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/334.webp'
+    },
+    {
+      name: 'Jungle Book',
+      url: 'http://10.10.20.14/Jungle-Book/index.m3u8',
+      group: 'Cartoon',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/335.webp'
+    },
+    {
+      name: 'Tiny PoP',
+      url: 'http://10.10.20.14/Tiny-Pop/index.m3u8',
+      group: 'Cartoon',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/337.webp'
+    },
+    {
+      name: 'Star Pravah',
+      url: 'http://10.10.20.14/Star-Pravah/index.m3u8',
+      group: 'Others',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/XFiJDTg6H3pEfIDTjEnrdFYeTvgMsiu4zn4CMCaN.webp'
+    },
+    {
+      name: 'Madani Channel Bangla',
+      url: 'http://10.10.20.14/Madani-Channel-Bangla/index.m3u8',
+      group: 'Islamic',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/Gei7Npn2RgumJNyoJyphoq9SUSKlRKriyHoc05K4.webp'
+    },
+    {
+      name: 'Madina live',
+      url: 'http://10.10.20.14/Madina-Live/index.m3u8',
+      group: 'Islamic',
+      logo: 'https://bongo.rayenda.com/storage/channel-logos/RAZkcepNokb1kvlOQDGZ0XYYbc3EAhwXxvW3HFZj.webp'
+    },
+    {
+      name: 'Sunnah Tv',
+      url: 'http://10.10.20.14/Sunnah-TV/index.m3u8',
+      group: 'Islamic',
+      logo: ''
+    },
+    {
+      name: 'CNN',
+      url: 'http://10.10.20.14/CNN/index.m3u8',
+      group: 'Others',
+      logo: ''
+    },
+    // { name: 'My Channel', url: 'http://example.com/my-stream.m3u8', group: 'News', logo: 'https://example.com/logo.png' },
+  ];
+
+  const video = document.getElementById('videoPlayer');
+  const noStreamMsg = document.getElementById('noStreamMsg');
+  const nowPlayingName = document.getElementById('nowPlayingName');
+  const nowPlayingGroup = document.getElementById('nowPlayingGroup');
+  const liveDot = document.getElementById('liveDot');
+  const channelListEl = document.getElementById('channelList');
+  const searchInput = document.getElementById('searchInput');
+  const categoryBar = document.getElementById('categoryBar');
+  const channelCount = document.getElementById('channelCount');
+
+  // ===== Toast System =====
+  function showToast(message, type = 'info') {
+    const container = document.getElementById('toastContainer');
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    const iconMap = {
+      info: '<i class="fas fa-info-circle" style="color:var(--accent);"></i>',
+      success: '<i class="fas fa-check-circle" style="color:var(--success);"></i>',
+      error: '<i class="fas fa-exclamation-circle" style="color:var(--danger);"></i>',
+      loading: '<div class="spinner"></div>'
+    };
+    toast.innerHTML = `${iconMap[type] || iconMap.info}<span>${message}</span>`;
+    container.appendChild(toast);
+    setTimeout(() => {
+      toast.classList.add('toast-out');
+      setTimeout(() => toast.remove(), 300);
+    }, 3500);
+  }
+
+  // ===== M3U Parser =====
+  function parseM3U(text) {
+    const lines = text.split('\n').map(l => l.trim()).filter(l => l);
+    const parsed = [];
+    let currentInfo = null;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.startsWith('#EXTINF:')) {
+        currentInfo = {};
+        // Extract channel name (after last comma)
+        const commaIdx = line.lastIndexOf(',');
+        if (commaIdx !== -1) {
+          currentInfo.name = line.substring(commaIdx + 1).trim();
+        } else {
+          currentInfo.name = 'Unknown Channel';
+        }
+        // Extract tvg-name
+        const tvgNameMatch = line.match(/tvg-name="([^"]*)"/);
+        if (tvgNameMatch) currentInfo.tvgName = tvgNameMatch[1];
+        // Extract tvg-logo
+        const logoMatch = line.match(/tvg-logo="([^"]*)"/);
+        if (logoMatch) currentInfo.logo = logoMatch[1];
+        // Extract group-title
+        const groupMatch = line.match(/group-title="([^"]*)"/);
+        currentInfo.group = groupMatch ? groupMatch[1] : 'Uncategorized';
+      } else if (line.startsWith('#')) {
+        // Skip other directives
+        continue;
+      } else if (currentInfo && (line.startsWith('http') || line.startsWith('rtmp') || line.startsWith('rtsp'))) {
+        currentInfo.url = line;
+        if (!currentInfo.name || currentInfo.name === '') currentInfo.name = 'Unnamed Channel';
+        parsed.push(currentInfo);
+        currentInfo = null;
+      }
+    }
+    return parsed;
+  }
+
+  function loadPredefinedChannels() {
+    channels = predefinedChannels.map(ch => ({ ...ch }));
+    if (channels.length === 0) {
+      showToast('No channels defined in the code yet.', 'error');
+      return;
+    }
+
+    categories = Array.from(new Set(channels.map(ch => ch.group || 'Uncategorized'))).sort();
+    activeCategory = 'All';
+    showFavsOnly = false;
+    document.getElementById('favFilterBtn').innerHTML = '<i class="far fa-star"></i> Favorites';
+    renderCategories();
+    filterChannels();
+    channelCount.innerHTML = `<i class="fas fa-list" style="margin-right:4px;"></i> ${channels.length} channels`;
+  }
+
+  function processM3UText(text) {
+    channels = parseM3U(text);
+    if (channels.length === 0) {
+      showToast('No valid channels found in the playlist', 'error');
+      return;
+    }
+
+    // Build categories
+    const catSet = new Set();
+    channels.forEach(ch => {
+      if (ch.group) catSet.add(ch.group);
+    });
+    categories = Array.from(catSet).sort();
+
+    activeCategory = 'All';
+    showFavsOnly = false;
+    document.getElementById('favFilterBtn').innerHTML = '<i class="far fa-star"></i> Favorites';
+    searchInput.value = '';
+
+    renderCategories();
+    filterChannels();
+    channelCount.innerHTML = `<i class="fas fa-list" style="margin-right:4px;"></i> ${channels.length} channels`;
+  }
+
+  // ===== Render Categories =====
+  function renderCategories() {
+    if (categories.length <= 1) {
+      categoryBar.hidden = true;
+      return;
+    }
+    categoryBar.hidden = false;
+    let html = `<button class="cat-pill active" onclick="selectCategory('All', this)">All</button>`;
+    categories.forEach(cat => {
+      html += `<button class="cat-pill" onclick="selectCategory('${cat.replace(/'/g, "\\'")}', this)">${cat}</button>`;
+    });
+    categoryBar.innerHTML = html;
+  }
+
+  function selectCategory(cat, el) {
+    activeCategory = cat;
+    categoryBar.querySelectorAll('.cat-pill').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+    filterChannels();
+  }
+
+  // ===== Filter Channels =====
+  function filterChannels() {
+    const query = searchInput.value.toLowerCase().trim();
+
+    filteredChannels = channels.filter((ch, idx) => {
+      const matchesCat = activeCategory === 'All' || ch.group === activeCategory;
+      const matchesSearch = !query || ch.name.toLowerCase().includes(query) || (ch.group && ch.group.toLowerCase().includes(query));
+      const matchesFav = !showFavsOnly || favorites.includes(idx);
+      return matchesCat && matchesSearch && matchesFav;
+    });
+
+    // Map back to original indices
+    renderChannelList();
+  }
+
+  // ===== Render Channel List =====
+  function renderChannelList() {
+    if (filteredChannels.length === 0) {
+      channelListEl.innerHTML = `
+        <div style="text-align:center;padding:40px 20px;color:var(--fg-muted);">
+          <i class="fas fa-search" style="font-size:24px;margin-bottom:10px;display:block;opacity:0.4;"></i>
+          <p style="font-size:13px;">No channels match your filter</p>
+        </div>`;
+      return;
+    }
+
+    let html = '';
+    filteredChannels.forEach((ch) => {
+      const origIdx = channels.indexOf(ch);
+      const isActive = origIdx === currentIndex;
+      const isFav = favorites.includes(origIdx);
+
+      html += `
+        <div class="channel-item ${isActive ? 'active' : ''}" onclick="playChannel(${origIdx})" data-idx="${origIdx}">
+          <span class="channel-num">${origIdx + 1}</span>
+          ${ch.logo ? `<img src="${ch.logo}" style="width:44px;height:44px;border-radius:8px;object-fit:cover;flex-shrink:0;" onerror="this.style.display='none'">` : ''}
+          <div style="flex:1;min-width:0;">
+            <div class="channel-name">${escapeHtml(ch.name)}</div>
+            <div class="channel-group">${escapeHtml(ch.group || ch.url || '')}</div>
+          </div>
+          <button class="fav-btn ${isFav ? 'is-fav' : ''}" onclick="event.stopPropagation();toggleFav(${origIdx})" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">
+            <i class="${isFav ? 'fas' : 'far'} fa-star"></i>
+          </button>
+        </div>`;
+    });
+    channelListEl.innerHTML = html;
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  // ===== Play Channel =====
+  function playChannel(index) {
+    if (index < 0 || index >= channels.length) return;
+    const ch = channels[index];
+    currentIndex = index;
+
+    // Destroy previous HLS instance
+    if (hlsInstance) {
+      hlsInstance.destroy();
+      hlsInstance = null;
+    }
+
+    noStreamMsg.classList.add('hidden');
+    nowPlayingName.textContent = ch.name;
+    nowPlayingGroup.textContent = ch.group || 'Live TV';
+    liveDot.style.opacity = '1';
+
+    document.getElementById('prevBtn').disabled = false;
+    document.getElementById('nextBtn').disabled = false;
+    document.getElementById('stopBtn').disabled = false;
+
+    const url = ch.url;
+
+    if (url.includes('.m3u8') || url.includes('m3u8')) {
+      // HLS stream
+      if (Hls.isSupported()) {
+        hlsInstance = new Hls({
+          enableWorker: true,
+          lowLatencyMode: true,
+          maxBufferLength: 30,
+          maxMaxBufferLength: 60,
+        });
+        hlsInstance.loadSource(url);
+        hlsInstance.attachMedia(video);
+        hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+          video.play().catch(() => {});
+        });
+        hlsInstance.on(Hls.Events.ERROR, (event, data) => {
+          if (data.fatal) {
+            showToast(`Stream error: ${data.type}`, 'error');
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+              hlsInstance.startLoad();
+            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              hlsInstance.recoverMediaError();
+            }
+          }
+        });
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        // Native HLS support (Safari)
+        video.src = url;
+        video.play().catch(() => {});
+      } else {
+        showToast('HLS not supported in this browser', 'error');
+      }
+    } else {
+      // Direct video URL
+      video.src = url;
+      video.play().catch(() => {});
+    }
+
+    video.volume = document.getElementById('volSlider').value / 100;
+
+    // Update active state in list
+    renderChannelList();
+
+    // Scroll active into view
+    const activeEl = channelListEl.querySelector('.channel-item.active');
+    if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // ===== Navigation =====
+  function playNextChannel() {
+    if (channels.length === 0) return;
+    let next = currentIndex + 1;
+    if (next >= channels.length) next = 0;
+    playChannel(next);
+  }
+
+  function playPrevChannel() {
+    if (channels.length === 0) return;
+    let prev = currentIndex - 1;
+    if (prev < 0) prev = channels.length - 1;
+    playChannel(prev);
+  }
+
+  function stopPlayback() {
+    if (hlsInstance) {
+      hlsInstance.destroy();
+      hlsInstance = null;
+    }
+    video.src = '';
+    video.load();
+    noStreamMsg.classList.remove('hidden');
+    nowPlayingName.textContent = 'Nothing playing';
+    nowPlayingGroup.textContent = 'Select a channel to begin';
+    liveDot.style.opacity = '0';
+    currentIndex = -1;
+    document.getElementById('prevBtn').disabled = true;
+    document.getElementById('nextBtn').disabled = true;
+    document.getElementById('stopBtn').disabled = true;
+    renderChannelList();
+  }
+
+  // ===== Volume Controls =====
+  function setVolume(val) {
+    video.volume = val / 100;
+    updateMuteIcon();
+  }
+
+  function toggleMute() {
+    video.muted = !video.muted;
+    updateMuteIcon();
+  }
+
+  function updateMuteIcon() {
+    const icon = document.querySelector('#muteBtn i');
+    if (video.muted || video.volume === 0) {
+      icon.className = 'fas fa-volume-mute';
+    } else if (video.volume < 0.5) {
+      icon.className = 'fas fa-volume-down';
+    } else {
+      icon.className = 'fas fa-volume-up';
+    }
+  }
+
+  function toggleFullscreen() {
+    const wrapper = document.getElementById('videoWrapper');
+    if (!document.fullscreenElement) {
+      wrapper.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen();
+    }
+  }
+
+  // ===== Favorites =====
+  function toggleFav(idx) {
+    const i = favorites.indexOf(idx);
+    if (i > -1) {
+      favorites.splice(i, 1);
+    } else {
+      favorites.push(idx);
+    }
+    localStorage.setItem('khulnaplex_favs', JSON.stringify(favorites));
+    filterChannels();
+  }
+
+  function showFavOnly() {
+    showFavsOnly = !showFavsOnly;
+    const btn = document.getElementById('favFilterBtn');
+    if (showFavsOnly) {
+      btn.innerHTML = '<i class="fas fa-star" style="color:var(--accent);"></i> All Channels';
+    } else {
+      btn.innerHTML = '<i class="far fa-star"></i> Favorites';
+    }
+    filterChannels();
+  }
+
+  // ===== Keyboard Shortcuts =====
+  document.addEventListener('keydown', (e) => {
+    // Don't trigger when typing in inputs
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+    switch(e.key) {
+      case 'ArrowUp':
+        e.preventDefault();
+        playPrevChannel();
+        break;
+      case 'ArrowDown':
+        e.preventDefault();
+        playNextChannel();
+        break;
+      case ' ':
+        e.preventDefault();
+        if (video.paused) video.play().catch(()=>{});
+        else video.pause();
+        break;
+      case 'm':
+      case 'M':
+        toggleMute();
+        break;
+      case 'f':
+      case 'F':
+        toggleFullscreen();
+        break;
+    }
+  });
+
+  // ===== Video Error Handling =====
+  video.addEventListener('error', () => {
+    if (currentIndex >= 0) {
+      showToast('Failed to play this channel. Stream may be offline.', 'error');
+    }
+  });
+
+  // ===== Floating Particles =====
+  function createParticles() {
+    const container = document.getElementById('particles');
+    const count = 15;
+    for (let i = 0; i < count; i++) {
+      const p = document.createElement('div');
+      p.className = 'particle';
+      const x = Math.random() * 100;
+      const delay = Math.random() * 8;
+      const duration = 8 + Math.random() * 12;
+      const size = 1 + Math.random() * 2;
+      p.style.cssText = `
+        left: ${x}%;
+        bottom: -10px;
+        width: ${size}px;
+        height: ${size}px;
+        animation: float-up ${duration}s ${delay}s ease-in infinite;
+        opacity: 0;
+      `;
+      container.appendChild(p);
+    }
+
+    // Add the float-up keyframes
+    const style = document.createElement('style');
+    style.textContent = `
+      @keyframes float-up {
+        0% { transform: translateY(0) translateX(0); opacity: 0; }
+        10% { opacity: 0.15; }
+        90% { opacity: 0.05; }
+        100% { transform: translateY(-100vh) translateX(${Math.random() > 0.5 ? '' : '-'}${20 + Math.random()*40}px); opacity: 0; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  // Respect reduced motion
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    createParticles();
+  }
+
+  // ===== Set initial volume =====
+  video.volume = 0.8;
+
+  // Automatically load the channels defined in code
+  loadPredefinedChannels();
+</script>
+</body>
+</html>
