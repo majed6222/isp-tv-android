@@ -746,7 +746,7 @@ class MainActivity : Activity() {
         chip.addView(icon(R.drawable.ic_device_tv, 13, gold))
         chip.addView(label("  " + listOf(brand.uppercase(), model).filter { it.isNotEmpty() }.joinToString(" "), sp(10f), Color.WHITE, true)
             .apply { maxLines = 1 })
-        chip.addView(label("  •  v2.44", sp(10f), soft))
+        chip.addView(label("  •  v${appVersion()}", sp(10f), soft))
         tabs.addView(chip)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tabs.addView(tabRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -802,7 +802,7 @@ class MainActivity : Activity() {
         }
         status.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         status.addView(label("▲▼◀▶ নেভিগেশন  •  OK চালান  •  ", sp(10f), muted))
-        status.addView(label("Majed bin Mohsin", sp(10f), Color.parseColor("#D9B56B"), true))
+        status.addView(label("Majed Bin Mohsin", sp(10f), Color.parseColor("#D9B56B"), true))
         liveInfo = info
 
         fun tab(text: String, selected: Boolean, action: () -> Unit) {
@@ -1249,7 +1249,7 @@ class MainActivity : Activity() {
             .setTitle("ISP TV ${BuildConfigVersion.name}")
             .setMessage("রিমোট:\n• OK: চালান, OK ধরে রাখুন: ব্রাইটনেস\n• ভিডিওতে ▲▼: চ্যানেল, ◀: লিস্ট, ▶: রিফ্রেশ\n" +
                 "• নম্বর চেপে চ্যানেল, 0: আগের চ্যানেল\n• লিস্টে OK ধরে রাখুন: ফেভারিট বা লুকান\n\n" +
-                "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed bin Mohsin")
+                "আবহাওয়া: Open-Meteo.com  •  আইকন: Tabler Icons (MIT)\n\nDesigned & developed by Majed Bin Mohsin")
             .setPositiveButton("নতুন ভার্সন দেখুন") { _, _ -> Updater.check(this, true) }
             .setNeutralButton("স্ক্যানের বিবরণ") { _, _ -> showScanReport() }
             .setNegativeButton("আবহাওয়ার জায়গা") { _, _ -> chooseWeatherPlace() }
@@ -1494,7 +1494,7 @@ class MainActivity : Activity() {
         }
         page.addView(info, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-        page.addView(label("v2.44  •  Designed & developed by Majed bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(label("v${appVersion()}  •  Designed & developed by Majed Bin Mohsin", 11f, Color.parseColor("#D9B56B")).apply { setPadding(0, dp(8), 0, 0) })
         liveInfo = info
 
         val scroll = ScrollView(this).apply {
@@ -1816,11 +1816,17 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, LiveServerActivity::class.java).putExtra("url", server.url).putExtra("name", server.name))
             })
         }
-        for (server in pageOnly) {
-            items.add(Entry(server.name, "চ্যানেল তালিকা পড়া যায়নি • পেজে চলে", server.url) {
-                startActivity(Intent(this, LiveServerActivity::class.java).putExtra("url", server.url).putExtra("name", server.name))
-            })
-        }
+        // All of them together in one card, so they do not fill Home; a tap lists them.
+        if (pageOnly.isNotEmpty()) items.add(Entry("ওয়েবপেজের সার্ভার", "${pageOnly.size} টি • চ্যানেল তালিকা পড়া যায় না", "pages") {
+            AlertDialog.Builder(this)
+                .setTitle("ওয়েবপেজের সার্ভার (সাইটের নিজের প্লেয়ারে চলে)")
+                .setItems(pageOnly.map { it.name }.toTypedArray()) { _, i ->
+                    val s = pageOnly[i]
+                    startActivity(Intent(this, LiveServerActivity::class.java).putExtra("url", s.url).putExtra("name", s.name))
+                }
+                .setNegativeButton("বন্ধ", null)
+                .show()
+        })
         // Every public playlist together in one card; the radio lists have their own player.
         val lists = playlists()
         val tvLists = lists.count { !isRadio(it) }
@@ -2019,7 +2025,18 @@ class MainActivity : Activity() {
             .setTitle("স্ক্যান ড্যাশবোর্ড")
             .setMessage(text)
             .setPositiveButton("ঠিক আছে", null)
+            .setNeutralButton("কপি করুন") { _, _ ->
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("ISP TV scan", "ISP TV ${appVersion()} • স্ক্যান ড্যাশবোর্ড\n\n$text"))
+                Toast.makeText(this, "কপি হয়েছে", Toast.LENGTH_SHORT).show()
+            }
             .show()
+    }
+
+    /** The installed version, as Android reports it (until 2.51.2 Home showed a fixed "2.44"). */
+    private fun appVersion(): String = BuildConfigVersion.name.ifEmpty {
+        try { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() } catch (e: Exception) { "" }
+            .also { BuildConfigVersion.name = it }
     }
 
     private fun foundSummary(servers: List<LiveScanner.Server>): String {

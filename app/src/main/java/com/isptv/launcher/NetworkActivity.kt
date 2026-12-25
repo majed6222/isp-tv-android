@@ -60,7 +60,19 @@ class NetworkActivity : Activity() {
             setOnFocusChangeListener { v, f -> v.background = if (f) box("#2A2A16", "#F5C249") else box("#1A1E16", "#3A3420") }
             setOnClickListener { startScan() }
         }
-        root.addView(again, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        val copy = TextView(this).apply {
+            text = "⧉  কপি করুন"
+            setTextColor(Color.parseColor("#F5C249")); textSize = 16f
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = box("#1A1E16", "#3A3420")
+            isFocusable = true; isClickable = true
+            setOnFocusChangeListener { v, f -> v.background = if (f) box("#2A2A16", "#F5C249") else box("#1A1E16", "#3A3420") }
+            setOnClickListener { copyAll() }
+        }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(again)
+        buttons.addView(copy, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(10) })
+        root.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(TextView(this).apply {
@@ -96,6 +108,16 @@ class NetworkActivity : Activity() {
                 android.util.Log.i("ISPTV-NET", "found ${all.size} devices in $secs s: " + all.joinToString(" | ") { "${it.ip} ${it.kind()} ${it.name()} ${it.ports.sorted()}" })
             }
         }
+    }
+
+    /** Everything on the screen as text, for pasting (status line, then each device in address order). */
+    private fun copyAll() {
+        val list = devices.values.sortedBy { it.ip.substringAfterLast('.').toIntOrNull() ?: 0 }
+        val text = "ISP TV ${BuildConfigVersion.name} • নেটওয়ার্ক ডিভাইস\n${status.text}\n\n" +
+            list.joinToString("\n\n") { line(it) }.ifEmpty { "কোনো ডিভাইস পাওয়া যায়নি" }
+        (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+            .setPrimaryClip(android.content.ClipData.newPlainText("ISP TV network", text))
+        android.widget.Toast.makeText(this, "কপি হয়েছে", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun line(d: NetworkScan.Device): String {
