@@ -342,12 +342,31 @@ object LiveScanner {
     private class Provider(val ip: String, val asn: Int, val domain: String)
 
     private fun provider(): Provider? {
-        val reply = fetch("https://ipwho.is/?fields=success,ip,connection", 4000, 4000, 20_000) ?: return null
+        val first = fetch("https://ipwho.is/?fields=success,ip,connection", 4000, 4000, 20_000)?.let { reply ->
+            try {
+                val json = JSONObject(reply.text)
+                val connection = json.optJSONObject("connection")
+                if (!json.optBoolean("success") || connection == null) null
+                else Provider(json.optString("ip"), connection.optInt("asn"), connection.optString("domain").trim().lowercase())
+            } catch (e: Exception) { null }
+        }
+        if (first != null && first.asn > 0) return first
+        // ipwho.is did not answer: ip-api.com instead (free, no key; it gives no domain).
+        val second = ipApi() ?: return first
+        return Provider(second.ip, second.asn, "")
+    }
+
+    private class IpApi(val ip: String, val asn: Int, val name: String)
+
+    /** Second source for the public address and provider, used only when ipwho.is fails. Free plan is http only. */
+    private fun ipApi(): IpApi? {
+        val reply = fetch("http://ip-api.com/json/?fields=status,query,isp,org,as", 4000, 4000, 20_000) ?: return null
         return try {
             val json = JSONObject(reply.text)
-            if (!json.optBoolean("success")) return null
-            val connection = json.optJSONObject("connection") ?: return null
-            Provider(json.optString("ip"), connection.optInt("asn"), connection.optString("domain").trim().lowercase())
+            if (json.optString("status") != "success") return null
+            val asn = Regex("^AS(\\d+)").find(json.optString("as"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val name = json.optString("isp").takeIf { it.isNotBlank() } ?: json.optString("org")
+            IpApi(json.optString("query"), asn, name.trim())
         } catch (e: Exception) {
             null
         }
@@ -405,17 +424,20 @@ object LiveScanner {
 
     /** The public address and the name of the internet provider, from ipwho.is. Null without internet. */
     fun publicInfo(): Pair<String, String>? {
-        val reply = fetch("https://ipwho.is/?fields=success,ip,connection", 4000, 4000, 20_000) ?: return null
-        return try {
-            val json = JSONObject(reply.text)
-            if (!json.optBoolean("success")) return null
-            val connection = json.optJSONObject("connection")
-            val name = connection?.optString("isp")?.takeIf { it.isNotBlank() }
-                ?: connection?.optString("org").orEmpty()
-            Pair(json.optString("ip"), name)
-        } catch (e: Exception) {
-            null
+        val first = fetch("https://ipwho.is/?fields=success,ip,connection", 4000, 4000, 20_000)?.let { reply ->
+            try {
+                val json = JSONObject(reply.text)
+                if (!json.optBoolean("success")) null else {
+                    val connection = json.optJSONObject("connection")
+                    val name = connection?.optString("isp")?.takeIf { it.isNotBlank() }
+                        ?: connection?.optString("org").orEmpty()
+                    Pair(json.optString("ip"), name)
+                }
+            } catch (e: Exception) { null }
         }
+        if (first != null && first.second.isNotBlank()) return first
+        val second = ipApi() ?: return first
+        return Pair(second.ip, second.name)
     }
 
     private fun fetch(address: String, connectMs: Int, readMs: Int, maxBytes: Int, agent: String = AGENT): Reply? {
