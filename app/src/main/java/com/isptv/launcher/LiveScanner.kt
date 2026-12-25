@@ -655,12 +655,16 @@ object LiveScanner {
     private val namePattern = Regex("""(?:name|title|channel)["']?\s*[:=]\s*["']([^"'<>]{2,60})["']""", RegexOption.IGNORE_CASE)
 
     /** Finds .m3u8 stream addresses written in a page, with a channel name from the text around each. */
+    private val placeholderHost = Regex("^https?://(www\\.)?(example\\.(com|org|net)|localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0)([:/]|$)", RegexOption.IGNORE_CASE)
+
     fun parseLinks(text: String, base: String): List<Channel> {
         val clean = text.replace("\\/", "/")
         val out = ArrayList<Channel>()
         val seen = HashSet<String>()
         for (match in streamPattern.findAll(clean)) {
             val url = absolute(match.value, base) ?: continue
+            // Sample addresses in a page's comments (KhulnaPlex has 'http://example.com/my-stream.m3u8') are not channels.
+            if (placeholderHost.containsMatchIn(url)) continue
             if (!seen.add(url)) continue
             val before = clean.substring(maxOf(0, match.range.first - 200), match.range.first)
             val after = clean.substring(match.range.last + 1, minOf(clean.length, match.range.last + 201))

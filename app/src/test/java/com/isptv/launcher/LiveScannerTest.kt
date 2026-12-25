@@ -101,5 +101,7 @@ class LiveScannerTest {
         val list = LiveScanner.parseLinks(html, "http://khulnaplex.net/tv/")
         assertTrue("found ${list.size}", list.size >= 130)
         assertTrue(list.any { it.url == "http://10.10.20.14/BTV/index.m3u8" && it.name == "BTV" })
+        assertTrue("sample address in a comment", list.none { it.url.contains("example.com") })
+        assertTrue(list.all { it.url.startsWith("http://10.10.20.14/") })
     }
 }
