@@ -548,7 +548,10 @@ object LiveScanner {
             note(kind)
             return null
         }
-        if (isPlatform(candidate.url) || isPlatform(text.take(20_000))) { note("$kind • বাদ"); return null }
+        // A server whose own address is a paid platform is left out. Until 2.51 a server was also left out when its
+        // page merely named one (Khulnaplex's page has "jiotv" in it), which dropped whole ISP servers; now only
+        // the paid platforms' channels are left out, by channelsOf() below.
+        if (isPlatform(candidate.url)) { note("$kind • বাদ"); return null }
         val count = channelsOf(candidate.url).size  // 0 = a page without a readable live TV list
         note(if (count > 0) "$kind • 📺 $count চ্যানেল" else "$kind • 📺?")
         val name = candidate.name.ifBlank { hostOf(candidate.url) }

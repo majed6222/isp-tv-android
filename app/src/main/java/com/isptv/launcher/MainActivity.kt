@@ -2089,18 +2089,29 @@ class MainActivity : Activity() {
             val listed = saved.ifEmpty {
                 LiveScanner.parseCandidates(assets.open("bdix_live.txt").bufferedReader().use { it.readText() })
             }
-            homeHandler.post { if (run == scanRun) showFound(cached, "লোকাল নেটওয়ার্ক খোঁজা হচ্ছে…", true) }
+            homeHandler.post { if (run == scanRun) showFound(cached, "চেনা সার্ভারগুলো দেখা হচ্ছে…", true) }
             // A network seen for the first time gets the big scan (the ISP's own blocks) by itself;
             // before, it ran only when "আবার স্ক্যান" was pressed, so a new ISP's server was often missed.
             val firstTime = prefs.getLong("scan_time_" + Integer.toHexString(key.hashCode()), 0) == 0L
+            // The known list is checked first (about 15 seconds) and goes on even when Home is left: it is a few
+            // hundred small page requests. Until 2.51 the slow port knocking ran first and the whole scan stopped
+            // when Home was left, so automatic scans often checked nothing (dashboard "0/194").
+            val knownFound = ArrayList<LiveScanner.Server>()
+            val knownOutcome = LiveScanner.scan(listed, { run != scanRun || isFinishing || isDestroyed }, { _, _ -> },
+                { server -> synchronized(knownFound) { knownFound.add(server) }
+                    homeHandler.post { if (run == scanRun) showFound((synchronized(knownFound) { knownFound.toList() } + cached).distinctBy { it.url.lowercase() }.sortedBy { it.name.lowercase() }, "স্ক্যান হচ্ছে…", true) } })
+            android.util.Log.i("ISPTV-SCAN", "known list of $key: $knownOutcome")
+            homeHandler.post { if (run == scanRun && onScreen) showFound(cached, "লোকাল নেটওয়ার্ক খোঁজা হচ্ছে…", true) }
             val local = LiveScanner.localCandidates(this, listed, wide = force || firstTime) { run != scanRun || isFinishing || isDestroyed || !onScreen }
             // Candidates a partial scan never reached go first this time.
             val leftKey = "scan_left_" + Integer.toHexString(key.hashCode())
             val leftBefore = prefs.getString(leftKey, "").orEmpty().split("\n").filter { it.isNotBlank() }.toHashSet()
-            val candidates = (local + listed).distinctBy { it.url.lowercase() }.sortedByDescending { it.url in leftBefore }
-            val found = ArrayList<LiveScanner.Server>()
+            val knownAsked = listed.map { it.url }.toHashSet().apply { removeAll(knownOutcome.left.map { it.url }.toSet()) }
+            val candidates = (local + listed).distinctBy { it.url.lowercase() }.filter { it.url !in knownAsked }
+                .sortedByDescending { it.url in leftBefore }
+            val found = ArrayList<LiveScanner.Server>(knownFound)
             fun snapshot() = synchronized(found) { found.sortedBy { it.name.lowercase() } }
-            val outcome = LiveScanner.scan(candidates, { run != scanRun || isFinishing || isDestroyed || !onScreen },
+            val rawOutcome = LiveScanner.scan(candidates, { run != scanRun || isFinishing || isDestroyed || !onScreen },
                 { done, total ->
                     if (done % 10 == 0 && done < total) {
                         homeHandler.post { if (run == scanRun) showFound(snapshot(), "স্ক্যান হচ্ছে… $done/$total", true) }
@@ -2110,6 +2121,10 @@ class MainActivity : Activity() {
                     synchronized(found) { found.add(server) }
                     homeHandler.post { if (run == scanRun) showFound(snapshot(), "স্ক্যান হচ্ছে…", true) }
                 })
+            // The dashboard counts the known list and the local search together.
+            val outcome = LiveScanner.ScanResult(rawOutcome.total + knownAsked.size, rawOutcome.completed + knownAsked.size,
+                rawOutcome.discovered + knownFound.size, rawOutcome.timedOut || knownOutcome.timedOut, rawOutcome.cancelled,
+                rawOutcome.left, rawOutcome.notStarted, rawOutcome.seconds + knownOutcome.seconds)
             android.util.Log.i("ISPTV-SCAN", "scan of $key: $outcome")
             saveScanDashboard(key, outcome, snapshot(), force || firstTime)
             prefs.edit().putString("scan_last_" + Integer.toHexString(key.hashCode()),
@@ -2117,7 +2132,8 @@ class MainActivity : Activity() {
             // Only a scan that asked every candidate counts as this network's full scan (its time is saved).
             // A partial one (time limit, or Home was left) adds what it found to the last full result,
             // keeps the old full-scan time, and remembers the candidates it did not reach.
-            if (run == scanRun && onScreen) {
+            // Saved even when Home was left: the known list's servers found meanwhile are kept.
+            if (run == scanRun) {
                 val full = outcome.completedFully
                 val result = if (full) snapshot() else (snapshot() + cached).distinctBy { it.url.lowercase() }.sortedBy { it.name.lowercase() }
                 saveFound(key, result)
