@@ -57,7 +57,7 @@
   {"group": "বিনোদন", "name": "BTV", "url": "https://www.youtube.com/live/frTxzEuvJD4", "channelId": "UClzwimpLoZu9us9MwalLbtA", "country": "BD", "lang": "", "verified": "2026-12-25", "matchConfidence": "low"},
   {"group": "বিনোদন", "name": "ARY Digital", "url": "https://www.youtube.com/live/1k5dM9-_DyA", "channelId": "UC4JCksJF76g_MdzPVBJoC3Q", "country": "PK", "lang": "", "verified": "2026-12-25"},
   {"group": "বিনোদন", "name": "Channel i", "url": "", "channelId": "UCAz6rveBalVnE6qTmfQnvyQ", "country": "BD", "lang": "en"},
-  {"group": "বিনোদন", "name": "Ekushey TV", "url": "", "channelId": "UCBQxpxkI2qLRAFR_6PNdwIA", "country": "BD", "lang": "", "verified": "2026-12-24", "matchConfidence": "high", "offSince": "2026-12-24"},
+  {"group": "বিনোদন", "name": "Ekushey TV", "url": "https://www.youtube.com/live/WhIUTB_p0wg", "channelId": "UCBQxpxkI2qLRAFR_6PNdwIA", "country": "BD", "lang": "", "verified": "2026-12-25", "matchConfidence": "high"},
   {"group": "বিনোদন", "name": "Boishakhi TV", "url": "", "channelId": "UCFlSrobAqUBzN80Et09iRQA", "country": "BD", "lang": ""},
   {"group": "বিনোদন", "name": "Asian TV", "url": "", "channelId": "UClVZ6GRSWj2oEUQQCW_xdaw", "country": "US", "lang": "en", "verified": "2026-12-24", "matchConfidence": "high", "offSince": "2026-12-24"},
   {"group": "বিনোদন", "name": "Deepto TV", "url": "", "channelId": "UC-xwwLWkh1Ypt90iJ7BvBew", "country": "BD", "lang": "bn", "verified": "2026-12-23", "matchConfidence": "high", "offSince": "2026-12-23"},
