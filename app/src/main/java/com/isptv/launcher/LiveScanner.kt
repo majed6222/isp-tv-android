@@ -55,6 +55,21 @@ object LiveScanner {
     @Volatile private var localOpen = emptyList<String>()
     // What each open local server is, by its address: its page title and whether it looks like live TV.
     private val localInfo = java.util.concurrent.ConcurrentHashMap<String, String>()
+    // What each known-list server that answered with a page showed (for the dashboard; silent ones are counted).
+    private val knownInfo = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val knownSilent = AtomicInteger(0)
+
+    fun resetKnownReport() { knownInfo.clear(); knownSilent.set(0) }
+
+    /** The known-list servers that answered: what each showed, and whether it is shown on Home. */
+    fun knownReport(): String {
+        if (knownInfo.isEmpty() && knownSilent.get() == 0) return ""
+        val lines = knownInfo.entries.sortedBy { it.key }.joinToString("\n") { (url, info) ->
+            "• " + url.removePrefix("http://").removePrefix("https://").removeSuffix("/") + " — " + info
+        }
+        return "চেনা তালিকার যে সার্ভারগুলো পেজ দেখিয়েছে:\n" + lines.ifEmpty { "কোনোটা না" } +
+            "\nসাড়া দেয়নি বা পেজ নেই: ${knownSilent.get()}টি"
+    }
 
     /** A short line for the Home screen. */
     fun localShort(): String = if (localSummary.isEmpty()) "" else "লোকাল ${localOpen.size}টি খোলা"
@@ -527,9 +542,10 @@ object LiveScanner {
 
     private fun probe(candidate: Candidate): Server? {
         val local = candidate.url in localOpen
-        fun note(text: String) { if (local) localInfo[candidate.url] = text }
+        fun note(text: String) { if (local) localInfo[candidate.url] = text else knownInfo[candidate.url] = text }
         val reply = fetch(candidate.url, 2500, 3000, 100_000)
-        if (reply == null) { note("সাড়া নেই"); return null }
+        if (reply == null) { if (local) note("সাড়া নেই") else knownSilent.incrementAndGet(); return null }
+        if (reply.status != 200 && !local) { knownSilent.incrementAndGet(); return null }
         if (reply.status != 200) {
             note(if (reply.status == 401 || reply.status == 403) "লগইন লাগে" else "HTTP ${reply.status}")
             return null
@@ -545,7 +561,7 @@ object LiveScanner {
             else -> "শিরোনাম নেই"
         }
         if (!(isPlaylist(text) || liveHint.containsMatchIn(text) || text.contains(".m3u8"))) {
-            note(kind)
+            note(if (local) kind else "[$kind] লাইভ টিভির চিহ্ন নেই")
             return null
         }
         // A server whose own address is a paid platform is left out. Until 2.51 a server was also left out when its
@@ -553,7 +569,8 @@ object LiveScanner {
         // the paid platforms' channels are left out, by channelsOf() below.
         if (isPlatform(candidate.url)) { note("$kind • বাদ"); return null }
         val count = channelsOf(candidate.url).size  // 0 = a page without a readable live TV list
-        note(if (count > 0) "$kind • 📺 $count চ্যানেল" else "$kind • 📺?")
+        note(if (local) (if (count > 0) "$kind • 📺 $count চ্যানেল" else "$kind • 📺?")
+            else if (count > 0) "[$kind] $count চ্যানেল পড়া গেছে • Home-এ কার্ড" else "[$kind] লাইভ টিভির চিহ্ন আছে, চ্যানেল পড়া যায়নি • Home-এ \"পেজে চলে\" কার্ড")
         val name = candidate.name.ifBlank { hostOf(candidate.url) }
         return Server(name, candidate.url, count)
     }
