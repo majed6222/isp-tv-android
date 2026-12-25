@@ -1803,12 +1803,21 @@ class MainActivity : Activity() {
         lastFound = Triple(servers, status, canScan)
         // Paid platforms are never shown, also from results saved by older versions.
         val allowed = servers.filter { !LiveScanner.isPlatform(it.name) && !LiveScanner.isPlatform(it.url) }
-        val hidden = allowed.count { it.channels == 0 }
         val playable = allowed.filter { it.channels > 0 }
-        liveTitle?.text = status + (if (hidden > 0) "  •  $hidden টি লুকানো" else "") + "  •  কার্ড সাজাতে চেপে ধরুন"
+        // A server with live TV signs whose channel list the app cannot read (it is loaded by the page's script)
+        // is shown too, opening in its own web page full screen. Until 2.51.1 these were hidden ("x টি লুকানো"),
+        // so servers such as KhulnaPlex never reached Home.
+        val pageOnly = allowed.filter { it.channels == 0 }
+            .filter { s -> listOf("172.17.50.112", "jatrapala.com").none { s.url.contains(it) } }
+        liveTitle?.text = status + "  •  কার্ড সাজাতে চেপে ধরুন"
         val items = ArrayList<Entry>()
         for (server in playable) {
             items.add(Entry(server.name, "${server.channels} চ্যানেল • এই নেটওয়ার্ক", server.url) {
+                startActivity(Intent(this, LiveServerActivity::class.java).putExtra("url", server.url).putExtra("name", server.name))
+            })
+        }
+        for (server in pageOnly) {
+            items.add(Entry(server.name, "চ্যানেল তালিকা পড়া যায়নি • পেজে চলে", server.url) {
                 startActivity(Intent(this, LiveServerActivity::class.java).putExtra("url", server.url).putExtra("name", server.name))
             })
         }
@@ -1982,10 +1991,10 @@ class MainActivity : Activity() {
         val text = "শেষ স্ক্যান: $time • ${o.seconds} সেকেন্ড • " + (if (wide) "বড় স্ক্যান (ISP-র ব্লকসহ)" else "সাধারণ স্ক্যান") +
             "\nঅবস্থা: $state" +
             "\nঠিকানা: মোট ${o.total} • দেখা শেষ ${o.completed} • শুরুই হয়নি ${o.notStarted} • মাঝপথে থেমেছে ${o.left.size - o.notStarted}" +
-            "\nপাওয়া গেছে: সার্ভার ${o.discovered} • লাইভ টিভি ${live.size} • মোট চ্যানেল ${live.sumOf { it.channels }}" +
+            "\nপাওয়া গেছে: লাইভ টিভির চিহ্ন আছে ${servers.size}টি সার্ভারে • চ্যানেল পড়া গেছে ${live.size}টির (মোট ${live.sumOf { it.channels }} চ্যানেল)" +
             "\nভিডিও যাচাই: ${if (live.isEmpty()) "—" else "$verified/${minOf(live.size, 10)} সার্ভারের প্রথম চ্যানেল চলে"}"
         val histKey = "scan_hist_${key.hashCode()}"
-        val line = "$time • ${if (wide) "বড়" else "সাধারণ"} • ${o.completed}/${o.total} • লাইভ ${live.size} • ${if (o.completedFully) "পুরো" else "আংশিক"}"
+        val line = "$time • ${if (wide) "বড়" else "সাধারণ"} • ${o.completed}/${o.total} • সার্ভার ${servers.size} (চ্যানেল পড়া ${live.size}) • ${if (o.completedFully) "পুরো" else "আংশিক"}"
         val history = (listOf(line) + prefs.getString(histKey, "").orEmpty().split("\n").filter { it.isNotBlank() }).take(5)
         prefs.edit().putString("scan_dash_${key.hashCode()}", text).putString(histKey, history.joinToString("\n")).apply()
     }
@@ -1993,12 +2002,16 @@ class MainActivity : Activity() {
     private fun showScanReport() {
         // The last report of this network is kept, so it is there after the app restarts too.
         val key = "scan_report_${LiveScanner.networkKey().hashCode()}"
+        val net0 = LiveScanner.networkKey().hashCode()
         val fresh = LiveScanner.localReport()
         if (fresh.isNotEmpty()) prefs.edit().putString(key, fresh).apply()
         val net = LiveScanner.networkKey().hashCode()
         val dash = prefs.getString("scan_dash_$net", null)
         val hist = prefs.getString("scan_hist_$net", null)
-        val detail = fresh.ifEmpty { prefs.getString(key, null) }
+        val known = LiveScanner.knownReport()
+        if (known.isNotEmpty()) prefs.edit().putString("known_report_$net0", known).apply()
+        val detail = (listOfNotNull(fresh.ifEmpty { prefs.getString(key, null) }, known.ifEmpty { prefs.getString("known_report_$net0", null) }))
+            .joinToString("\n\n").ifEmpty { null }
         val text = (listOfNotNull(dash, hist?.let { "আগের স্ক্যানগুলো:\n$it" }, detail?.let { "সার্ভারগুলো:\n$it" })
             .joinToString("\n\n").ifEmpty { "এই নেটওয়ার্কে এখনো স্ক্যান হয়নি। \"আবার স্ক্যান\" চাপুন, স্ক্যান শেষ হলে আবার খুলুন।" }) +
             "\n\n" + PlaybackHealth.report(prefs)
@@ -2096,6 +2109,7 @@ class MainActivity : Activity() {
             // The known list is checked first (about 15 seconds) and goes on even when Home is left: it is a few
             // hundred small page requests. Until 2.51 the slow port knocking ran first and the whole scan stopped
             // when Home was left, so automatic scans often checked nothing (dashboard "0/194").
+            LiveScanner.resetKnownReport()
             val knownFound = ArrayList<LiveScanner.Server>()
             val knownOutcome = LiveScanner.scan(listed, { run != scanRun || isFinishing || isDestroyed }, { _, _ -> },
                 { server -> synchronized(knownFound) { knownFound.add(server) }
