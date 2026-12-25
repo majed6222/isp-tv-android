@@ -1,0 +1,10 @@
+== tv: commit b54df265604011d0aa360f677d02492e18604372, 2026-12-25 13:05 UTC
+== tv: opened সব চ্যানেল
+== tv: network screen: found 4 devices in 9 s: 10.0.2.2 রাউটার  [22, 5555] | 10.0.2.3 অজানা ডিভাইস  [22, 53] | 10.0.2.15 টিভি / Chromecast  [8008, 8009] | 10.0.2.16 এই ডিভাইস AOSP-TV-on-x86-459795cb5e032c2ddf13daeb0b115bfc [8008, 8009]
+== tv: 60 rounds, 0 exits
+== tv: vlc phase: 20 rounds, 0 exits
+== tv: playback: 103 starts, 41 first pictures (median 1483 ms), 0 no-picture, frames growing in first watch: yes (11 -> 14)
+== tv: vlc: 12 starts, 6 with a displayed picture (counted from VLC's displayed pictures)
+41887:--------- beginning of crash
+41989:12-25 13:22:04.056   470 17416 E ActivityManager: ANR in com.isptv.launcher (com.isptv.launcher/.LiveServerActivity)
+42041:12-25 13:22:04.057   470   500 W ActivityTaskManager:   Force finishing activity com.isptv.launcher/.LiveServerActivity

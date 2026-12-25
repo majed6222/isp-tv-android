@@ -1,0 +1,8 @@
+== phone: commit b54df265604011d0aa360f677d02492e18604372, 2026-12-25 13:05 UTC
+== phone: opened সব চ্যানেল
+== phone: network screen: found 3 devices in 9 s: 10.0.2.2 রাউটার  [22, 5555] | 10.0.2.15 এই ডিভাইস  [] | 10.0.2.16 অজানা ডিভাইস  []
+== phone: 60 rounds, 0 exits
+== phone: vlc phase: 20 rounds, 0 exits
+== phone: playback: 109 starts, 29 first pictures (median 1139 ms), 1 no-picture, frames growing in first watch: yes (44 -> 182)
+== phone: vlc: 18 starts, 1 with a displayed picture (counted from VLC's displayed pictures)
+60799:12-25 13:21:09.549   492 11623 E ActivityManager: ANR in com.isptv.launcher (com.isptv.launcher/.LiveServerActivity)

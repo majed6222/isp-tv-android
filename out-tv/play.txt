@@ -1,0 +1,186 @@
+--------- beginning of main
+--------- beginning of system
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 5025
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 70
+I/ISPTV-PLAY( 2990): first-frame 3254
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1218
+I/ISPTV-PLAY( 2990): frames=11 dropped=2 state=playing
+I/ISPTV-PLAY( 2990): frames=262 dropped=2 state=playing
+I/ISPTV-PLAY( 2990): frames=513 dropped=2 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1279
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 3567
+I/ISPTV-PLAY( 2990): frames=86 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 458
+I/ISPTV-PLAY( 2990): frames=78 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): frames=328 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): frames=578 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1836
+I/ISPTV-PLAY( 2990): frames=28 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 262
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 3102
+I/ISPTV-PLAY( 2990): frames=14 dropped=3 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 917
+I/ISPTV-PLAY( 2990): frames=210 dropped=2 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 2228
+I/ISPTV-PLAY( 2990): frames=182 dropped=4 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 787
+I/ISPTV-PLAY( 2990): frames=178 dropped=1 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1483
+I/ISPTV-PLAY( 2990): frames=32 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 543
+I/ISPTV-PLAY( 2990): frames=151 dropped=2 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1188
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 3159
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 844
+I/ISPTV-PLAY( 2990): frames=23 dropped=2 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 3468
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): frames=0 dropped=0 state=loading
+I/ISPTV-PLAY( 2990): first-frame 3325
+I/ISPTV-PLAY( 2990): frames=196 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 800
+I/ISPTV-PLAY( 2990): frames=156 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 2934
+I/ISPTV-PLAY( 2990): frames=78 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1578
+I/ISPTV-PLAY( 2990): frames=89 dropped=2 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1839
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 2322
+I/ISPTV-PLAY( 2990): frames=1 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 2102
+I/ISPTV-PLAY( 2990): frames=7 dropped=4 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1246
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 359
+I/ISPTV-PLAY( 2990): frames=89 dropped=4 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 896
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 307
+I/ISPTV-PLAY( 2990): frames=115 dropped=4 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 437
+I/ISPTV-PLAY( 2990): frames=259 dropped=7 state=playing
+I/ISPTV-PLAY( 2990): frames=556 dropped=7 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 707
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 3339
+I/ISPTV-PLAY( 2990): frames=85 dropped=1 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 635
+I/ISPTV-PLAY( 2990): frames=224 dropped=4 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1511
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 2096
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 2661
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1150
+I/ISPTV-PLAY( 2990): frames=36 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): frames=285 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): frames=534 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 4372
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 556
+I/ISPTV-PLAY( 2990): frames=46 dropped=1 state=playing
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): start
+I/ISPTV-PLAY( 2990): first-frame 1649
+I/ISPTV-PLAY( 2990): frames=1 dropped=0 state=playing
+I/ISPTV-PLAY( 2990): vlc-first-picture 9
+I/ISPTV-PLAY( 2990): vlc-first-picture 3
+I/ISPTV-PLAY( 2990): vlc-first-picture 5
+I/ISPTV-PLAY( 2990): vlc-first-picture 4
+I/ISPTV-PLAY( 2990): vlc-first-picture 3
+I/ISPTV-PLAY( 2990): vlc-first-picture 3
+--------- beginning of crash

@@ -1,0 +1,166 @@
+--------- beginning of main
+--------- beginning of system
+--------- beginning of kernel
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1618
+I/ISPTV-PLAY( 3541): frames=44 dropped=1 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 791
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1139
+I/ISPTV-PLAY( 3541): frames=76 dropped=26 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1792
+I/ISPTV-PLAY( 3541): frames=1 dropped=0 state=loading
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 3045
+I/ISPTV-PLAY( 3541): frames=17 dropped=2 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 525
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 537
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1902
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 804
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1140
+I/ISPTV-PLAY( 3541): frames=161 dropped=5 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 850
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 594
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1408
+I/ISPTV-PLAY( 3541): frames=69 dropped=7 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1255
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): frames=0 dropped=0 state=loading
+I/ISPTV-PLAY( 3541): first-frame 1587
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 710
+I/ISPTV-PLAY( 3541): frames=5 dropped=4 state=playing
+I/ISPTV-PLAY( 3541): frames=182 dropped=406 state=playing
+I/ISPTV-PLAY( 3541): frames=321 dropped=862 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1433
+I/ISPTV-PLAY( 3541): frames=53 dropped=4 state=playing
+I/ISPTV-PLAY( 3541): frames=302 dropped=6 state=playing
+I/ISPTV-PLAY( 3541): frames=552 dropped=6 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1365
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): frames=101 dropped=12 state=loading
+I/ISPTV-PLAY( 3541): first-frame 643
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 888
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 751
+I/ISPTV-PLAY( 3541): frames=104 dropped=14 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1054
+I/ISPTV-PLAY( 3541): frames=73 dropped=3 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1458
+I/ISPTV-PLAY( 3541): frames=120 dropped=5 state=playing
+I/ISPTV-PLAY( 3541): frames=330 dropped=14 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 778
+I/ISPTV-PLAY( 3541): frames=17 dropped=0 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 796
+I/ISPTV-PLAY( 3541): frames=15 dropped=12 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1399
+I/ISPTV-PLAY( 3541): no-picture
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1759
+I/ISPTV-PLAY( 3541): frames=73 dropped=1 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1354
+I/ISPTV-PLAY( 3541): frames=14 dropped=23 state=playing
+I/ISPTV-PLAY( 3541): start
+I/ISPTV-PLAY( 3541): first-frame 1088
+I/ISPTV-PLAY( 3541): frames=111 dropped=5 state=playing
+I/ISPTV-PLAY( 3541): vlc-first-picture 4
