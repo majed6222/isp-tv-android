@@ -19,7 +19,7 @@
   {"group": "বাংলাদেশ নিউজ", "name": "Maasranga TV", "url": "", "channelId": "UCJGnNvYgPpUhd7ImU9diBSQ", "country": "BD", "lang": ""},
   {"group": "বাংলাদেশ নিউজ", "name": "Jago News", "url": "", "handle": "@JagoNews24", "channelId": "UCWJkfdG6J2HUxOHrORuHZ2g", "country": "BD", "lang": "en", "verified": "2026-12-25", "matchConfidence": "high", "offSince": "2026-12-25"},
   {"group": "বাংলাদেশ নিউজ", "name": "Dhaka Post", "url": "", "channelId": "UCuzoe7B4zeAKhdhcNKsQJ1w", "country": "BD", "lang": ""},
-  {"group": "বাংলাদেশ নিউজ", "name": "Prothom Alo", "url": "", "handle": "@ProthomAlo", "channelId": "UCeG7m5-AJ4I0H4EIleIty4Q", "country": "BD", "lang": "", "verified": "2026-12-24", "matchConfidence": "low", "offSince": "2026-12-24"},
+  {"group": "বাংলাদেশ নিউজ", "name": "Prothom Alo", "url": "https://www.youtube.com/live/4YRAwbVFOIU", "handle": "@ProthomAlo", "channelId": "UCeG7m5-AJ4I0H4EIleIty4Q", "country": "BD", "lang": "", "verified": "2026-12-25", "matchConfidence": "high"},
   {"group": "বাংলাদেশ নিউজ", "name": "The Daily Star", "url": "", "channelId": "UCKSJ5rTXq-pYgAmAOhVS_zQ", "country": "BD", "lang": ""},
   {"group": "বাংলাদেশ নিউজ", "name": "Bangla Tribune", "url": "", "handle": "@BanglaTribune", "channelId": "UCPbpOnmqK8O_FC4ejdzDTHQ", "country": "BD", "lang": "", "verified": "2026-12-23", "matchConfidence": "low", "offSince": "2026-12-23"},
   {"group": "বাংলাদেশ নিউজ", "name": "Somoy National", "url": "", "channelId": "UCJerhfpMLFWhuYiHVJb2mHw", "country": "BD", "lang": "", "verified": "2026-12-25", "matchConfidence": "low", "offSince": "2026-12-25"},
