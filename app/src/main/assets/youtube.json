@@ -5,7 +5,7 @@
   {"group": "বাংলাদেশ নিউজ", "name": "Star News", "url": "https://www.youtube.com/live/TQjW4LXchXc", "channelId": "UC2HXZuHFLddZib4gDl1m6cA", "country": "BD", "lang": "en", "verified": "2026-12-26"},
   {"group": "বাংলাদেশ নিউজ", "name": "Ekhon TV", "url": "https://www.youtube.com/live/hEDDX2t--QY", "channelId": "UCWVqdPTigfQ-cSNwG7O9MeA", "country": "BD", "lang": "", "verified": "2026-12-26", "matchConfidence": "high"},
   {"group": "বাংলাদেশ নিউজ", "name": "Ekattor TV", "url": "https://www.youtube.com/live/znGdUH6djtI", "channelId": "UCtqvtAVmad5zywaziN6CbfA", "country": "BD", "lang": "", "verified": "2026-12-26"},
-  {"group": "বাংলাদেশ নিউজ", "name": "News 24", "url": "https://www.youtube.com/live/DHe9z36hUPc", "channelId": "UCb2O5Uo4a26CdTE7_2QA-jA", "country": "BD", "lang": "", "verified": "2026-12-26", "matchConfidence": "high"},
+  {"group": "বাংলাদেশ নিউজ", "name": "News 24", "url": "", "channelId": "UCb2O5Uo4a26CdTE7_2QA-jA", "country": "BD", "lang": "", "verified": "2026-12-26", "matchConfidence": "high", "offSince": "2026-12-26"},
   {"group": "বাংলাদেশ নিউজ", "name": "Independent TV", "url": "https://www.youtube.com/live/AoKXJKUimdM", "channelId": "UCATUkaOHwO9EP_W87zCiPbA", "country": "BD", "lang": "", "verified": "2026-12-26"},
   {"group": "বাংলাদেশ নিউজ", "name": "DBC News", "url": "https://www.youtube.com/live/VugdU1G5OiA", "channelId": "UCUvXoiDEKI8VZJrr58g4VAw", "country": "US", "lang": "", "verified": "2026-12-26", "matchConfidence": "high"},
   {"group": "বাংলাদেশ নিউজ", "name": "ATN News", "url": "https://www.youtube.com/live/07IRXgChLIs", "channelId": "UC9Rgo0CrNyd7OWliLekqqGA", "country": "BD", "lang": "", "verified": "2026-12-26", "matchConfidence": "high"},
