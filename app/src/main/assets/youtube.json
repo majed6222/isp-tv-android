@@ -37,7 +37,7 @@
   {"group": "বাংলাদেশ নিউজ", "name": "SATV", "url": "", "channelId": "UCl13d2BTcnn_wQmlpWV_Ctw", "country": "BD", "lang": "", "verified": "2026-12-25", "matchConfidence": "high", "offSince": "2026-12-25"},
   {"group": "বাংলাদেশ নিউজ", "name": "Maasranga News", "url": "", "channelId": "UCHR-p802PibDYG1btNJcOew", "country": "BD", "lang": "", "verified": "2026-12-24", "matchConfidence": "low", "offSince": "2026-12-24"},
   {"group": "বাংলাদেশ নিউজ", "name": "mytv News", "url": "", "channelId": "UC66GWNX7DG04XOMIee47Hwg", "country": "BD", "lang": ""},
-  {"group": "বাংলাদেশ নিউজ", "name": "Deepto News", "url": "https://www.youtube.com/live/cqjlP7VYrnQ", "channelId": "UC8uzDYcztPf-fICdGTowAAA", "country": "BD", "lang": "", "verified": "2026-12-26", "matchConfidence": "high"},
+  {"group": "বাংলাদেশ নিউজ", "name": "Deepto News", "url": "", "channelId": "UC8uzDYcztPf-fICdGTowAAA", "country": "BD", "lang": "", "verified": "2026-12-26", "matchConfidence": "high", "offSince": "2026-12-26"},
   {"group": "বাংলাদেশ নিউজ", "name": "Global TV News", "url": "", "channelId": "UCUxdUUZZNXrZprkqTja0Ltg", "country": "BD", "lang": "", "verified": "2026-12-25", "matchConfidence": "high", "offSince": "2026-12-25"},
   {"group": "বাংলাদেশ নিউজ", "name": "GTV News", "url": "", "channelId": "UCjIi0uZg4h5Ar8gvLDTrGwA", "country": "BD", "lang": "", "verified": "2026-12-25", "matchConfidence": "low", "offSince": "2026-12-25"},
   {"group": "বাংলাদেশ নিউজ", "name": "Channel S News", "url": "", "channelId": "UCdToTtQYK7AYsarULHfU1EQ", "country": "BD", "lang": ""},
