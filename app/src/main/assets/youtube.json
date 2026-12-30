@@ -39,7 +39,7 @@
   {"group": "বাংলাদেশ নিউজ", "name": "mytv News", "url": "", "channelId": "UC66GWNX7DG04XOMIee47Hwg", "country": "BD", "lang": ""},
   {"group": "বাংলাদেশ নিউজ", "name": "Deepto News", "url": "", "channelId": "UC8uzDYcztPf-fICdGTowAAA", "country": "BD", "lang": "", "verified": "2026-12-30", "matchConfidence": "low", "offSince": "2026-12-30"},
   {"group": "বাংলাদেশ নিউজ", "name": "Global TV News", "url": "", "channelId": "UCUxdUUZZNXrZprkqTja0Ltg", "country": "BD", "lang": "", "verified": "2026-12-29", "matchConfidence": "low", "offSince": "2026-12-29"},
-  {"group": "বাংলাদেশ নিউজ", "name": "GTV News", "url": "https://www.youtube.com/live/cXghrh_dWxE", "channelId": "UCjIi0uZg4h5Ar8gvLDTrGwA", "country": "BD", "lang": "", "verified": "2026-12-30", "matchConfidence": "low"},
+  {"group": "বাংলাদেশ নিউজ", "name": "GTV News", "url": "", "channelId": "UCjIi0uZg4h5Ar8gvLDTrGwA", "country": "BD", "lang": "", "verified": "2026-12-30", "matchConfidence": "low", "offSince": "2026-12-30"},
   {"group": "বাংলাদেশ নিউজ", "name": "Channel S News", "url": "", "channelId": "UCdToTtQYK7AYsarULHfU1EQ", "country": "BD", "lang": ""},
   {"group": "কলকাতা নিউজ", "name": "ABP Ananda", "url": "https://www.youtube.com/live/PKwLsAu-z10", "channelId": "UCv3rFzn-GHGtqzXiaq3sWNg", "country": "IN", "lang": "", "verified": "2026-12-30"},
   {"group": "কলকাতা নিউজ", "name": "Zee 24 Ghanta", "url": "https://www.youtube.com/live/vbsu2puWDz8", "channelId": "UCdF5Q5QVbYstYrTfpgUl0ZA", "country": "IN", "lang": "", "verified": "2026-12-30"},
@@ -83,5 +83,5 @@
   {"group": "English News", "name": "ABC News", "url": "https://www.youtube.com/live/KQhNZQ_Uag8", "handle": "@ABCNews", "channelId": "UCBi2mrWuNuyYy4gbM6fU18Q", "country": "US", "lang": "", "verified": "2026-12-30"},
   {"group": "English News", "name": "NBC News", "url": "https://www.youtube.com/live/SqO0I8_51YI", "handle": "@NBCNews", "channelId": "UCeY0bbntWzzVIaj2z3QigXg", "country": "", "lang": "", "verified": "2026-12-30", "matchConfidence": "high"},
   {"group": "English News", "name": "Euronews", "url": "https://www.youtube.com/live/pykpO5kQJ98", "handle": "@euronews", "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q", "country": "GB", "lang": "", "verified": "2026-12-30"},
-  {"group": "English News", "name": "Reuters", "url": "", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ", "country": "US", "lang": "", "verified": "2026-12-29", "matchConfidence": "low", "offSince": "2026-12-29"}
+  {"group": "English News", "name": "Reuters", "url": "https://www.youtube.com/live/dy2CO42gBJ4", "handle": "@Reuters", "channelId": "UChqUTb7kYRX8-EiaN3XFrSQ", "country": "US", "lang": "", "verified": "2026-12-30", "matchConfidence": "low"}
 ]
