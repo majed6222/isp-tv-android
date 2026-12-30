@@ -22,7 +22,7 @@
   {"group": "বাংলাদেশ নিউজ", "name": "Prothom Alo", "url": "", "handle": "@ProthomAlo", "channelId": "UCeG7m5-AJ4I0H4EIleIty4Q", "country": "BD", "lang": "", "verified": "2026-12-29", "matchConfidence": "low", "offSince": "2026-12-29"},
   {"group": "বাংলাদেশ নিউজ", "name": "The Daily Star", "url": "", "channelId": "UCKSJ5rTXq-pYgAmAOhVS_zQ", "country": "BD", "lang": "", "verified": "2026-12-28", "matchConfidence": "low", "offSince": "2026-12-28"},
   {"group": "বাংলাদেশ নিউজ", "name": "Bangla Tribune", "url": "", "handle": "@BanglaTribune", "channelId": "UCPbpOnmqK8O_FC4ejdzDTHQ", "country": "BD", "lang": "", "verified": "2026-12-29", "matchConfidence": "low", "offSince": "2026-12-29"},
-  {"group": "বাংলাদেশ নিউজ", "name": "Somoy National", "url": "https://www.youtube.com/live/nCma0DNe8h0", "channelId": "UCJerhfpMLFWhuYiHVJb2mHw", "country": "BD", "lang": "", "verified": "2026-12-30", "matchConfidence": "low"},
+  {"group": "বাংলাদেশ নিউজ", "name": "Somoy National", "url": "", "channelId": "UCJerhfpMLFWhuYiHVJb2mHw", "country": "BD", "lang": "", "verified": "2026-12-30", "matchConfidence": "low", "offSince": "2026-12-30"},
   {"group": "বাংলাদেশ নিউজ", "name": "Channel i News", "url": "", "channelId": "UC8NcXMG3A3f2aFQyGTpSNww", "country": "BD", "lang": ""},
   {"group": "বাংলাদেশ নিউজ", "name": "ATN Bangla News", "url": "", "channelId": "UCbgcYEdMsuypG2NJ-znBp3w", "country": "BD", "lang": "", "verified": "2026-12-29", "matchConfidence": "high", "offSince": "2026-12-29"},
   {"group": "বাংলাদেশ নিউজ", "name": "Boishakhi News", "url": "", "channelId": "UCTSvHZkOStz5Ak2J_q6YRlA", "country": "BD", "lang": "", "verified": "2026-12-27", "matchConfidence": "low", "offSince": "2026-12-27"},
